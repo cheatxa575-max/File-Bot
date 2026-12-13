@@ -19,8 +19,8 @@ ADMIN_USERNAME = os.getenv("ADMIN_USERNAME") # e.g. "YourAdminUsername"
 
 # ⚠️ Yahan apni Files ke Link ya File ID daalo
 FILES = {
-    "BGMI": "https://example.com/bgmi_file.zip",
-    "BGMI_AIR": "https://example.com/bgmi_air_file.zip",
+    "BGMI": "BQACAgUAAxkBAAIBEGseQ3z6d0SRyPiM_ddY8dsCyP7_AAKtIQACSO7pVHbiYyr9NLKLPQQ",
+    "BGMI_AIR": "BQACAgUAAxkBAAIBEmseRIpIpoUlVAErnZGQhLjn7-XyAAKsIQACSO7pVKz-XN5BVgokPQQ",
     "PUBG_GLOBAL": "https://example.com/pubg_global_file.zip",
     "BGMI_KR": "https://example.com/bgmi_kr_file.zip"
 }
@@ -56,7 +56,7 @@ async def is_member(user_id, context):
 # ---------------- KEYBOARDS ----------------
 def game_menu():
     kb = [
-        [InlineKeyboardButton("BGMI", callback_data="BQACAgUAAxkBAAIBEGseQ3z6d0SRyPiM_ddY8dsCyP7_AAKtIQACSO7pVHbiYyr9NLKLPQQ")],
+        [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
         [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
         [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
         [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")]
