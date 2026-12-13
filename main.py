@@ -3,6 +3,7 @@ import json
 import logging
 import secrets
 import string
+import asyncio
 from datetime import datetime
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -146,6 +147,28 @@ payments = load_payments()
 user_context = {}
 
 
+# ---------------- USER STORAGE (Broadcast) ----------------
+USERS_FILE = "users.json"
+
+def load_users():
+    try:
+        if os.path.exists(USERS_FILE):
+            with open(USERS_FILE, "r") as f:
+                return set(json.load(f))
+    except Exception as e:
+        logger.error(f"load users: {e}")
+    return set()
+
+def save_users():
+    try:
+        with open(USERS_FILE, "w") as f:
+            json.dump(list(all_users), f)
+    except Exception as e:
+        logger.error(f"save users: {e}")
+
+all_users = load_users()
+
+
 def generate_payment_id():
     max_n = 0
     for k in payments.keys():
@@ -247,7 +270,6 @@ def admin_action_menu(payment_id):
 
 # ---------------- SAFE EDIT HELPER ----------------
 async def safe_edit_or_send(query, text, reply_markup=None, parse_mode="HTML"):
-    """Edit karo, agar photo message hai to delete + naya bhejo."""
     try:
         await query.edit_message_text(
             text,
@@ -346,6 +368,13 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 # ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+
+    # ➕ User register karo (broadcast ke liye)
+    if user_id not in all_users:
+        all_users.add(user_id)
+        save_users()
+        logger.info(f"New user registered: {user_id} (total: {len(all_users)})")
+
     user_context.pop(user_id, None)
     first_name = update.effective_user.first_name or "Dost"
     member = await is_member(user_id, context)
@@ -785,6 +814,102 @@ async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(text, parse_mode="HTML")
 
 
+# ---------------- /alert (Broadcast) ----------------
+async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin alert mail sab users ko bheje."""
+    user_id = update.effective_user.id
+
+    if ADMIN_ID and user_id != ADMIN_ID:
+        await update.message.reply_text("❌ Yeh command sirf admin ke liye hai.")
+        return
+
+    text = update.message.text
+    parts = text.split(None, 1)
+
+    if len(parts) < 2 or not parts[1].strip():
+        await update.message.reply_text(
+            "📢 <b>Alert Mail Bhejo</b>\n\n"
+            "Usage:\n"
+            "<code>/alert &lt;your message&gt;</code>\n\n"
+            "Example:\n"
+            "<code>/alert Server maintenance 10 PM se 11 PM tak!</code>",
+            parse_mode="HTML"
+        )
+        return
+
+    alert_msg = parts[1].strip()
+
+    if not all_users:
+        await update.message.reply_text(
+            "❌ Koi user registered nahi hai abhi tak.\n"
+            "Jab log /start karenge tabhi list mein aayenge."
+        )
+        return
+
+    confirm = await update.message.reply_text(
+        f"📤 <b>Sending alert to {len(all_users)} users...</b>\n\n"
+        f"⏳ Please wait, yeh thoda time lega.",
+        parse_mode="HTML"
+    )
+
+    timestamp = datetime.now().strftime("%d %b %Y, %I:%M %p")
+    alert_body = (
+        f"🚨 <b>ALERT MAIL</b> 🚨\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"{alert_msg}\n\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"📢 <b>VIP CORE Official</b>\n"
+        f"🕐 {timestamp}"
+    )
+
+    success = 0
+    failed = 0
+    blocked = []
+
+    for uid in list(all_users):
+        try:
+            await context.bot.send_message(
+                chat_id=uid,
+                text=alert_body,
+                parse_mode="HTML",
+            )
+            success += 1
+        except Exception as e:
+            err = str(e).lower()
+            if "blocked" in err or "chat not found" in err or "user is deactivated" in err:
+                blocked.append(uid)
+                all_users.discard(uid)
+            failed += 1
+            logger.warning(f"Alert failed for {uid}: {e}")
+
+        if success % 30 == 0 and success > 0:
+            await asyncio.sleep(1)
+
+    if blocked:
+        save_users()
+
+    await confirm.edit_text(
+        f"✅ <b>Alert Mail Sent!</b>\n\n"
+        f"📤 Success: <b>{success}</b>\n"
+        f"❌ Failed: <b>{failed}</b>\n"
+        f"🚫 Blocked/Cleanup: <b>{len(blocked)}</b>\n"
+        f"👥 Total Users: <b>{len(all_users)}</b>\n\n"
+        f"📝 <b>Message:</b>\n<i>{alert_msg[:200]}</i>",
+        parse_mode="HTML"
+    )
+
+
+async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    await update.message.reply_text(
+        f"👥 <b>Total Registered Users:</b> <code>{len(all_users)}</code>",
+        parse_mode="HTML"
+    )
+
+
 # ---------------- /save ----------------
 async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
@@ -826,6 +951,8 @@ def main():
     app.add_handler(CommandHandler("key", cmd_key))
     app.add_handler(CommandHandler("pending", cmd_pending))
     app.add_handler(CommandHandler("mykey", cmd_mykey))
+    app.add_handler(CommandHandler("alert", cmd_alert))
+    app.add_handler(CommandHandler("users", cmd_users))
     app.add_handler(CallbackQueryHandler(button_handler))
 
     app.add_handler(MessageHandler(
