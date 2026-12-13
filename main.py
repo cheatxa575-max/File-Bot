@@ -26,7 +26,7 @@ UPI_ID          = os.getenv("UPI_ID", "")
 # Channels
 SHADOW_CHAT_CHANNEL = os.getenv("SHADOW_CHAT_CHANNEL")
 SHADOW_CHAT_LINK    = os.getenv("SHADOW_CHAT_LINK", "https://t.me/")
-FEEDBACK_CHANNEL    = os.getenv("FEEDBACK_CHANNEL")     # ← NAYA
+FEEDBACK_CHANNEL    = os.getenv("FEEDBACK_CHANNEL")
 
 # Welcome photo
 WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
@@ -54,7 +54,7 @@ VIDEOS = {
 }
 
 
-# 🎮 Game Titles — Har game ka apna title
+# 🎮 Game Titles
 GAME_TITLES = {
     "BGMI":        "BGMI OFFICIAL PUBLIC PAK V6",
     "BGMI_AIR":    "BGMI AIR OFFICIAL PUBLIC PAK V6",
@@ -62,7 +62,7 @@ GAME_TITLES = {
     "BGMI_KR":     "BGMI KR OFFICIAL PUBLIC PAK V6",
 }
 
-# 📝 Common Description — Sab games ke liye same
+# 📝 Common Description
 PAK_DESCRIPTION = (
     "━━━━━━━━━━━━━━━━━━\n\n"
     "👑 <b>ESP System</b> 🔽\n"
@@ -100,7 +100,6 @@ PAK_DESCRIPTION = (
 
 
 def get_pak_caption(game, prefix=""):
-    """Game ke hisaab se title + common description return karta hai."""
     title = GAME_TITLES.get(game, f"{game} OFFICIAL PUBLIC PAK V6")
     return f"{prefix}<b>{title}</b>\n{PAK_DESCRIPTION}"
 
@@ -177,14 +176,12 @@ def generate_key(game, plan_key):
 
 # ---------------- MEMBERSHIP CHECK ----------------
 async def is_member(user_id, context):
-    """Check user in ALL 3 channels."""
     channels = [
         ("main",     FORCE_CHANNEL),
         ("shadow",   SHADOW_CHAT_CHANNEL),
         ("feedback", FEEDBACK_CHANNEL),
     ]
 
-    # Agar koi bhi channel set nahi → allow
     if not any(chat for _, chat in channels):
         return True
 
@@ -246,6 +243,31 @@ def admin_action_menu(payment_id):
         InlineKeyboardButton("✅ Approve", callback_data=f"approve:{payment_id}"),
         InlineKeyboardButton("❌ Reject",  callback_data=f"reject:{payment_id}"),
     ]])
+
+
+# ---------------- SAFE EDIT HELPER ----------------
+async def safe_edit_or_send(query, text, reply_markup=None, parse_mode="HTML"):
+    """Edit karo, agar photo message hai to delete + naya bhejo."""
+    try:
+        await query.edit_message_text(
+            text,
+            parse_mode=parse_mode,
+            reply_markup=reply_markup,
+        )
+    except Exception as e:
+        err = str(e).lower()
+        if "no text" in err or "message can't be edited" in err or "message to edit" in err:
+            try:
+                await query.message.delete()
+            except Exception:
+                pass
+            await query.message.chat.send_message(
+                text,
+                parse_mode=parse_mode,
+                reply_markup=reply_markup,
+            )
+        else:
+            raise
 
 
 # ---------------- WELCOME HELPER ----------------
@@ -316,6 +338,11 @@ async def show_qr(chat_id, context):
     await context.bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML")
 
 
+# ---------------- ERROR HANDLER ----------------
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    logger.error(f"Exception while handling update: {context.error}", exc_info=context.error)
+
+
 # ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
@@ -366,9 +393,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("game:"):
         await query.answer()
         game = data.split(":")[1]
-        await query.edit_message_text(
+        await safe_edit_or_send(
+            query,
             f"🎮 Selected: <b>{game}</b>\n\nChoose server type:",
-            parse_mode="HTML",
             reply_markup=server_menu(game),
         )
         return
@@ -379,9 +406,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         file_id = FREE_FILES.get(game)
 
         if not file_id or file_id.startswith("PLACEHOLDER"):
-            await query.edit_message_text(
+            await safe_edit_or_send(
+                query,
                 f"❌ <b>{game}</b> ki FREE file abhi available nahi hai.",
-                parse_mode="HTML",
             )
             return
 
@@ -402,9 +429,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 caption=get_pak_caption(game),
                 parse_mode="HTML",
             )
-            await query.edit_message_text(
+
+            await safe_edit_or_send(
+                query,
                 f"✅ Free file sent for <b>{game}</b>.",
-                parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([[
                     InlineKeyboardButton("🔙 Back", callback_data="back_main")
                 ]]),
@@ -424,9 +452,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
         except Exception as e:
             logger.error(f"free send failed: {e}")
-            await query.edit_message_text(
+            await safe_edit_or_send(
+                query,
                 f"❌ Error: <code>{str(e)[:150]}</code>",
-                parse_mode="HTML",
             )
         return
 
@@ -435,16 +463,16 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         game = data.split(":")[1]
 
         if not PAID_FILES.get(game) or PAID_FILES.get(game).startswith("PLACEHOLDER"):
-            await query.edit_message_text(
+            await safe_edit_or_send(
+                query,
                 f"💎 <b>{game}</b> VIP abhi available nahi hai.\nAdmin se contact karein.",
-                parse_mode="HTML",
             )
             return
 
-        await query.edit_message_text(
+        await safe_edit_or_send(
+            query,
             f"💎 <b>Paid Server for {game}</b>\n\n"
             f"📅 Apna plan select karein:",
-            parse_mode="HTML",
             reply_markup=plans_menu(game),
         )
         return
@@ -459,19 +487,21 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_context[user_id] = {"game": game, "plan_key": plan_key}
 
         await query.answer()
-        await query.edit_message_text(
+        await safe_edit_or_send(
+            query,
             f"💳 <b>{plan['label']}</b> — ₹{plan['amount']}\n"
             f"🎮 Game: <b>{game}</b>\n\n"
             f"👇 Payment karein, phir screenshot bhejein:",
-            parse_mode="HTML",
         )
         await show_qr(user_id, context)
         return
 
     if data == "back_main":
         await query.answer()
-        await query.edit_message_text(
-            "Select a game:", reply_markup=game_menu()
+        await safe_edit_or_send(
+            query,
+            "Select a game:",
+            reply_markup=game_menu(),
         )
         return
 
@@ -516,7 +546,7 @@ async def handle_admin_action(query, context, user_id, data):
 
         delivered = []
 
-        # ---- 1. Video bhejo ----
+        # 1. Video
         vid = VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
@@ -529,7 +559,7 @@ async def handle_admin_action(query, context, user_id, data):
             except Exception as e:
                 logger.error(f"video delivery: {e}")
 
-        # ---- 2. File bhejo ----
+        # 2. File
         file_id = PAID_FILES.get(game)
         if file_id and not file_id.startswith("PLACEHOLDER"):
             try:
@@ -548,7 +578,7 @@ async def handle_admin_action(query, context, user_id, data):
             except Exception as e:
                 logger.error(f"file delivery: {e}")
 
-        # ---- 3. Key bhejo ----
+        # 3. Key
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
@@ -808,6 +838,8 @@ def main():
         filters.PHOTO | filters.Document.IMAGE,
         handle_screenshot,
     ))
+
+    app.add_error_handler(error_handler)
 
     logger.info("🤖 Bot starting...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
