@@ -10,11 +10,11 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
 # FadeHost mein yeh variables daalna
-FORCE_CHANNEL = os.getenv("FORCE_CHANNEL") # e.g. "@your_channel" ya "-100123456789"
-CHANNEL_LINK = os.getenv("CHANNEL_LINK")   # e.g. "https://t.me/your_channel"
-FEEDBACK_LINK = os.getenv("FEEDBACK_LINK") # e.g. "https://t.me/your_feedback"
+FORCE_CHANNEL = os.getenv("FORCE_CHANNEL")   # e.g. "@your_channel" ya "-100123456789"
+CHANNEL_LINK = os.getenv("CHANNEL_LINK")     # e.g. "https://t.me/your_channel"
+FEEDBACK_LINK = os.getenv("FEEDBACK_LINK")   # e.g. "https://t.me/your_feedback"
 
-# ⚠️ NAYA: Admin ka Telegram Username (bina @ ke)
+# ⚠️ Admin ka Telegram Username (bina @ ke)
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME") # e.g. "YourAdminUsername"
 
 # ⚠️ Yahan apni Files ke Link ya File ID daalo
@@ -25,18 +25,35 @@ FILES = {
     "BGMI_KR": "https://example.com/bgmi_kr_file.zip"
 }
 
-logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
 
+
+# ---------------- MEMBERSHIP CHECK ----------------
 async def is_member(user_id, context):
+    """Check if user is a member of FORCE_CHANNEL."""
+    if not FORCE_CHANNEL:
+        # Agar channel set nahi hai to force-join skip karo
+        return True
     try:
-        member = await context.bot.get_chat_member(chat_id=FORCE_CHANNEL, user_id=user_id)
-        if member.status in ['member', 'administrator', 'creator']:
+        member = await context.bot.get_chat_member(
+            chat_id=FORCE_CHANNEL, user_id=user_id
+        )
+        if member.status in ('creator', 'administrator', 'member'):
+            return True
+        if member.status == 'restricted' and getattr(member, 'is_member', False):
             return True
         return False
     except Exception as e:
-        logging.error(f"Error checking member: {e}")
-        return False
+        logger.error(f"Error checking member for {user_id}: {e}")
+        # Agar check fail ho to user ko block na karo
+        return True
 
+
+# ---------------- KEYBOARDS ----------------
 def game_menu():
     kb = [
         [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
@@ -46,6 +63,7 @@ def game_menu():
     ]
     return InlineKeyboardMarkup(kb)
 
+
 def join_menu():
     kb = [
         [InlineKeyboardButton("📢 Follow Channel", url=CHANNEL_LINK)],
@@ -54,29 +72,52 @@ def join_menu():
     ]
     return InlineKeyboardMarkup(kb)
 
+
+# ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if await is_member(user_id, context):
-        await update.message.reply_text("Welcome! Select a game:", reply_markup=game_menu())
+        await update.message.reply_text(
+            "👋 Welcome! Select a game:", reply_markup=game_menu()
+        )
     else:
         await update.message.reply_text(
             "⚠️ Bot use karne ke liye pehle hamara channel follow karein!",
             reply_markup=join_menu()
         )
 
+
+# ---------------- BUTTON HANDLER ----------------
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user_id = query.from_user.id
     data = query.data
 
-    if data == "verify_join":
-        await query.answer()
-        if await is_member(user_id, context):
-            await query.edit_message_text("✅ Verified! Select a game:", reply_markup=game_menu())
-        else:
-            await query.answer("❌ Aapne abhi tak channel join nahi kiya hai!", show_alert=True)
+    # 🔒 Membership gate — file/menu actions
+    if data.startswith(("game:", "free:", "paid:")):
+        if not await is_member(user_id, context):
+            await query.answer(
+                "⚠️ Pehle channel join karein! /start bhejein.",
+                show_alert=True
+            )
+            return
 
-    elif data.startswith("game:"):
+    # ---- VERIFY JOIN ----
+    if data == "verify_join":
+        if await is_member(user_id, context):
+            await query.answer("✅ Verified!")
+            await query.edit_message_text(
+                "✅ Verified! Select a game:", reply_markup=game_menu()
+            )
+        else:
+            await query.answer(
+                "❌ Aapne abhi tak channel join nahi kiya hai!",
+                show_alert=True
+            )
+        return
+
+    # ---- GAME SELECTED ----
+    if data.startswith("game:"):
         await query.answer()
         game = data.split(":")[1]
         kb = [
@@ -84,60 +125,114 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [InlineKeyboardButton("🎁 Public Server (FREE CORE)", callback_data=f"free:{game}")],
             [InlineKeyboardButton("🔙 Back", callback_data="back_main")]
         ]
-        await query.edit_message_text(f"Selected: {game}\nChoose server type:", reply_markup=InlineKeyboardMarkup(kb))
+        await query.edit_message_text(
+            f"🎮 Selected: *{game}*\n\nChoose server type:",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup(kb)
+        )
+        return
 
-    elif data.startswith("free:"):
-        await query.answer()
+    # ---- FREE FILE ----
+    if data.startswith("free:"):
+        await query.answer("⏳ File bhej raha hai...")
         game = data.split(":")[1]
-        await query.edit_message_text(f"⏳ Sending file for {game}...")
-        
+
         file_url = FILES.get(game)
-        if file_url:
-            try:
-                # 1. File bhej raha hai
-                await context.bot.send_document(chat_id=user_id, document=file_url, caption=f"✅ Here is your file for {game}!")
-                
-                # 2. Niche Key lene ka button bhej raha hai
-                if ADMIN_USERNAME:
-                    key_kb = [[InlineKeyboardButton("🔑 Get Key (DM Admin)", url=f"https://t.me/{ADMIN_USERNAME}")]]
-                    await context.bot.send_message(
-                        chat_id=user_id, 
-                        text="🔑 **Key lene ke liye neeche wale button par click karke Admin ko DM karein.**", 
-                        reply_markup=InlineKeyboardMarkup(key_kb),
-                        parse_mode="Markdown"
-                    )
-                else:
-                    await context.bot.send_message(chat_id=user_id, text="⚠️ Admin username set nahi hai. Admin se contact karein.")
-                    
-            except Exception as e:
-                await context.bot.send_message(chat_id=user_id, text=f"Error sending file. Admin se contact karein.")
-        else:
-            await context.bot.send_message(chat_id=user_id, text="File not found.")
+        if not file_url:
+            await query.edit_message_text("❌ File not found. Admin se contact karein.")
+            return
 
-    elif data.startswith("paid:"):
+        try:
+            await context.bot.send_document(
+                chat_id=user_id,
+                document=file_url,
+                caption=f"✅ Here is your file for *{game}*!",
+                parse_mode="Markdown"
+            )
+            await query.edit_message_text(f"✅ File sent for *{game}*.", parse_mode="Markdown")
+
+            if ADMIN_USERNAME:
+                key_kb = [[
+                    InlineKeyboardButton(
+                        "🔑 Get Key (DM Admin)",
+                        url=f"https://t.me/{ADMIN_USERNAME}"
+                    )
+                ]]
+                await context.bot.send_message(
+                    chat_id=user_id,
+                    text="🔑 *Key lene ke liye neeche wale button par click karke Admin ko DM karein.*",
+                    reply_markup=InlineKeyboardMarkup(key_kb),
+                    parse_mode="Markdown"
+                )
+            else:
+                await context.bot.send_message(
+                    chat_id=user_id,
+                    text="⚠️ Admin username set nahi hai. Admin se contact karein."
+                )
+
+        except Exception as e:
+            logger.error(f"send_document failed for {user_id}: {e}")
+            await query.edit_message_text(
+                "❌ File bhejne mein error aayi. Admin se contact karein."
+            )
+        return
+
+    # ---- PAID / VIP ----
+    if data.startswith("paid:"):
         await query.answer()
         game = data.split(":")[1]
-        
-        # Paid server par bhi direct DM ka button de dete hain
+
         kb = []
         if ADMIN_USERNAME:
-            kb.append([InlineKeyboardButton("💬 Buy VIP (DM Admin)", url=f"https://t.me/{ADMIN_USERNAME}")])
-            
+            kb.append([
+                InlineKeyboardButton(
+                    "💬 Buy VIP (DM Admin)",
+                    url=f"https://t.me/{ADMIN_USERNAME}"
+                )
+            ])
+
         await query.edit_message_text(
-            f"💎 *Paid Server (VIP CORE) for {game}*\n\nVIP access aur Key ke liye Admin se contact karein.", 
+            f"💎 *Paid Server (VIP CORE) for {game}*\n\n"
+            f"VIP access aur Key ke liye Admin se contact karein.",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup(kb) if kb else None
         )
+        return
 
-    elif data == "back_main":
+    # ---- BACK ----
+    if data == "back_main":
         await query.answer()
         await query.edit_message_text("Select a game:", reply_markup=game_menu())
+        return
 
+
+# ---------------- BONUS: /id command ----------------
+async def get_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Users apna user_id jaan sakein."""
+    await update.message.reply_text(
+        f"🆔 Your Telegram ID: `{update.effective_user.id}`",
+        parse_mode="Markdown"
+    )
+
+
+# ---------------- MAIN ----------------
 def main():
+    if not BOT_TOKEN:
+        raise SystemExit("❌ BOT_TOKEN missing! .env file check karo.")
+    if not FORCE_CHANNEL:
+        logger.warning("⚠️ FORCE_CHANNEL not set — force-join disabled.")
+    if not ADMIN_USERNAME:
+        logger.warning("⚠️ ADMIN_USERNAME not set — DM button disabled.")
+
     app = Application.builder().token(BOT_TOKEN).build()
+
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("id", get_id))
     app.add_handler(CallbackQueryHandler(button_handler))
-    app.run_polling()
+
+    logger.info("🤖 Bot starting...")
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
 
 if __name__ == "__main__":
     main()
