@@ -516,6 +516,7 @@ async def handle_admin_action(query, context, user_id, data):
 
         delivered = []
 
+        # ---- 1. Video bhejo ----
         vid = VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
@@ -528,24 +529,26 @@ async def handle_admin_action(query, context, user_id, data):
             except Exception as e:
                 logger.error(f"video delivery: {e}")
 
+        # ---- 2. File bhejo ----
         file_id = PAID_FILES.get(game)
-if file_id and not file_id.startswith("PLACEHOLDER"):
-    try:
-        vip_prefix = (
-            f"<b>💎 VIP CORE — {plan['label']}</b>\n"
-            f"🆔 <code>{payment_id}</code>\n"
-            f"━━━━━━━━━━━━━━━━━━\n\n"
-        )
-        await context.bot.send_document(
-            chat_id=buyer_id,
-            document=file_id,
-            caption=get_pak_caption(game, prefix=vip_prefix),
-            parse_mode="HTML",
-        )
-        delivered.append("file")
-    except Exception as e:
-        logger.error(f"file delivery: {e}")
+        if file_id and not file_id.startswith("PLACEHOLDER"):
+            try:
+                vip_prefix = (
+                    f"<b>💎 VIP CORE — {plan['label']}</b>\n"
+                    f"🆔 <code>{payment_id}</code>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                )
+                await context.bot.send_document(
+                    chat_id=buyer_id,
+                    document=file_id,
+                    caption=get_pak_caption(game, prefix=vip_prefix),
+                    parse_mode="HTML",
+                )
+                delivered.append("file")
+            except Exception as e:
+                logger.error(f"file delivery: {e}")
 
+        # ---- 3. Key bhejo ----
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
@@ -570,7 +573,7 @@ if file_id and not file_id.startswith("PLACEHOLDER"):
             f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}",
         )
 
-    else:
+    else:  # reject
         payment["status"] = "rejected"
         save_payments()
 
