@@ -23,11 +23,12 @@ ADMIN_USERNAME  = os.getenv("ADMIN_USERNAME")
 QR_CODE_FILE_ID = os.getenv("QR_CODE_FILE_ID", "")
 UPI_ID          = os.getenv("UPI_ID", "")
 
-# ➕ Shadow Free Chat
+# Channels
 SHADOW_CHAT_CHANNEL = os.getenv("SHADOW_CHAT_CHANNEL")
 SHADOW_CHAT_LINK    = os.getenv("SHADOW_CHAT_LINK", "https://t.me/")
+FEEDBACK_CHANNEL    = os.getenv("FEEDBACK_CHANNEL")     # ← NAYA
 
-# ➕ Welcome photo
+# Welcome photo
 WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
 
 
@@ -213,18 +214,18 @@ async def send_welcome(target, first_name, member_flag, context):
         )
         kb = game_menu()
     else:
-    text = (
-        f"<b>⚠️ RUKO, {first_name}!</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"🔒 Bot use karne ke liye pehle\n"
-        f"<b>TEENO channels join</b> karo:\n\n"
-        f"  1️⃣ 📢 <b>Main Channel</b>\n"
-        f"  2️⃣ 💬 <b>Shadow Free Chat</b>\n"
-        f"  3️⃣ 💬 <b>Feedback Channel</b>\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"✅ Sab join karke <b>Verify</b> dabao 👇"
-    )
-    kb = join_menu()
+        text = (
+            f"<b>⚠️ RUKO, {first_name}!</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+            f"🔒 Bot use karne ke liye pehle\n"
+            f"<b>TEENO channels join</b> karo:\n\n"
+            f"  1️⃣ 📢 <b>Main Channel</b>\n"
+            f"  2️⃣ 💬 <b>Shadow Free Chat</b>\n"
+            f"  3️⃣ 💬 <b>Feedback Channel</b>\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"✅ Sab join karke <b>Verify</b> dabao 👇"
+        )
+        kb = join_menu()
 
     if WELCOME_PHOTO_FILE_ID and not WELCOME_PHOTO_FILE_ID.startswith("PLACEHOLDER"):
         try:
@@ -286,7 +287,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith(("game:", "free:", "paid:", "plan:")):
         if not await is_member(user_id, context):
             await query.answer(
-                "⚠️ Pehle dono channel join karein! /start bhejein.",
+                "⚠️ Pehle saare channels join karein! /start bhejein.",
                 show_alert=True,
             )
             return
@@ -302,9 +303,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_welcome(query.message, first_name, True, context)
         else:
             await query.answer(
-                "❌ Aapne dono channel join nahi kiye!\n\n"
-                "1. Main Channel\n2. Shadow Free Chat\n"
-                "Phir Verify dabao.",
+                "❌ Aapne saare channels join nahi kiye!\n\n"
+                "1. Main Channel\n"
+                "2. Shadow Free Chat\n"
+                "3. Feedback Channel\n\n"
+                "Sab join karo, phir Verify dabao.",
                 show_alert=True,
             )
         return
