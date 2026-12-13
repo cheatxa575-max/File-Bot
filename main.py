@@ -1,6 +1,8 @@
 import os
 import json
 import logging
+import secrets
+import string
 from datetime import datetime
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,14 +13,23 @@ from telegram.ext import (
 
 load_dotenv()
 
+# ---------------- CONFIG ----------------
 BOT_TOKEN       = os.getenv("BOT_TOKEN")
 ADMIN_ID        = int(os.getenv("ADMIN_ID", "0"))
 FORCE_CHANNEL   = os.getenv("FORCE_CHANNEL")
 CHANNEL_LINK    = os.getenv("CHANNEL_LINK", "https://t.me/")
 FEEDBACK_LINK   = os.getenv("FEEDBACK_LINK", "https://t.me/")
 ADMIN_USERNAME  = os.getenv("ADMIN_USERNAME")
-QR_CODE_FILE_ID = os.getenv("QR_CODE_FILE_ID", "")   # QR image ka file_id
-UPI_ID          = os.getenv("UPI_ID", "")             # UPI ID (text)
+QR_CODE_FILE_ID = os.getenv("QR_CODE_FILE_ID", "")
+UPI_ID          = os.getenv("UPI_ID", "")
+
+# ➕ Shadow Free Chat
+SHADOW_CHAT_CHANNEL = os.getenv("SHADOW_CHAT_CHANNEL")
+SHADOW_CHAT_LINK    = os.getenv("SHADOW_CHAT_LINK", "https://t.me/")
+
+# ➕ Welcome photo
+WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
+
 
 # ---------------- FILES ----------------
 FREE_FILES = {
@@ -41,16 +52,16 @@ VIDEOS = {
     "BGMI_KR": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
 }
 
+
 # ---------------- PAYMENT PLANS ----------------
-# Note: User ne 171/173/177 days likha tha — prices ke hisaab se 1/3/7 days maana hai
 PAYMENT_PLANS = {
     "p_12h": {"label": "12 Hours", "amount": 50,   "order": 2},
-    "p_1d":  {"label": "1 Day",    "amount": 99,  "order": 3},
+    "p_1d":  {"label": "1 Day",    "amount": 99,   "order": 3},
     "p_3d":  {"label": "3 Days",   "amount": 199,  "order": 4},
     "p_7d":  {"label": "7 Days",   "amount": 299,  "order": 5},
     "p_14d": {"label": "15 Days",  "amount": 449,  "order": 6},
     "p_30d": {"label": "30 Days",  "amount": 599,  "order": 7},
-    "p_60d": {"label": "60 Days",  "amount": 699, "order": 8},
+    "p_60d": {"label": "60 Days",  "amount": 699,  "order": 8},
 }
 
 
@@ -80,8 +91,9 @@ def save_payments():
     except Exception as e:
         logger.error(f"save payments: {e}")
 
-payments = load_payments()      # { payment_id: {...} }
-user_context = {}               # { user_id: { game, plan_key } }
+payments = load_payments()
+user_context = {}
+
 
 def generate_payment_id():
     max_n = 0
@@ -91,22 +103,45 @@ def generate_payment_id():
     return f"P{max_n + 1:04d}"
 
 
+def generate_key(game, plan_key):
+    plan_short = {
+        "p_12h": "12H", "p_1d": "1D", "p_3d": "3D", "p_7d": "7D",
+        "p_14d": "15D", "p_30d": "30D", "p_60d": "60D",
+    }.get(plan_key, "XX")
+    game_short = {
+        "BGMI": "BGMI", "BGMI_AIR": "AIRA",
+        "PUBG_GLOBAL": "PUBG", "BGMI_KR": "KR",
+    }.get(game, "GAME")
+
+    alphabet = string.ascii_uppercase + string.digits
+    for _ in range(10):
+        part1 = ''.join(secrets.choice(alphabet) for _ in range(4))
+        part2 = ''.join(secrets.choice(alphabet) for _ in range(4))
+        new_key = f"{game_short}-{plan_short}-{part1}-{part2}"
+        if not any(p.get("key") == new_key for p in payments.values()):
+            return new_key
+    return f"{game_short}-{plan_short}-XXXX-XXXX"
+
+
 # ---------------- MEMBERSHIP CHECK ----------------
 async def is_member(user_id, context):
-    if not FORCE_CHANNEL:
-        return True   # force-join disabled
-    try:
-        member = await context.bot.get_chat_member(
-            chat_id=FORCE_CHANNEL, user_id=user_id
-        )
-        if member.status in ('creator', 'administrator', 'member'):
-            return True
-        if member.status == 'restricted' and getattr(member, 'is_member', False):
-            return True
-        return False
-    except Exception as e:
-        logger.error(f"Member check error: {e}")
-        return False    # STRICT — fail closed so user sees join menu
+    if not FORCE_CHANNEL and not SHADOW_CHAT_CHANNEL:
+        return True
+
+    for label, chat in [("main", FORCE_CHANNEL), ("shadow", SHADOW_CHAT_CHANNEL)]:
+        if not chat:
+            continue
+        try:
+            member = await context.bot.get_chat_member(chat_id=chat, user_id=user_id)
+            ok = member.status in ('creator', 'administrator', 'member')
+            if not ok and member.status == 'restricted' and getattr(member, 'is_member', False):
+                ok = True
+            if not ok:
+                return False
+        except Exception as e:
+            logger.error(f"{label} member check error: {e}")
+            return False
+    return True
 
 
 # ---------------- KEYBOARDS ----------------
@@ -120,7 +155,8 @@ def game_menu():
 
 def join_menu():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📢 Follow Channel", url=CHANNEL_LINK)],
+        [InlineKeyboardButton("📢 Main Channel", url=CHANNEL_LINK)],
+        [InlineKeyboardButton("💬 Shadow Free Chat", url=SHADOW_CHAT_LINK)],
         [InlineKeyboardButton("💬 Feedback Channel", url=FEEDBACK_LINK)],
         [InlineKeyboardButton("✅ Verify Join", callback_data="verify_join")],
     ])
@@ -149,13 +185,57 @@ def admin_action_menu(payment_id):
     ]])
 
 
+# ---------------- WELCOME HELPER ----------------
+async def send_welcome(target, first_name, member_flag, context):
+    if member_flag:
+        text = (
+            f"<b>🎉 Welcome, {first_name}!</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+            f"🔥 <b>VIP CORE</b> mein aapka swagat hai!\n\n"
+            f"✨ <i>Yahan milega:</i>\n"
+            f"  💎 Premium Files (Paid + Free)\n"
+            f"  🎬 Step-by-Step Videos\n"
+            f"  🔑 Auto Key Delivery\n"
+            f"  ⚡ Instant Support\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"👇 <b>Apna game select karein:</b>"
+        )
+        kb = game_menu()
+    else:
+        text = (
+            f"<b>⚠️ RUKO, {first_name}!</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+            f"🔒 Bot use karne ke liye pehle\n"
+            f"<b>DONO channels join</b> karo:\n\n"
+            f"  📢 <b>Main Channel</b>\n"
+            f"  💬 <b>Shadow Free Chat</b>\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"✅ Join karke <b>Verify</b> dabao 👇"
+        )
+        kb = join_menu()
+
+    if WELCOME_PHOTO_FILE_ID and not WELCOME_PHOTO_FILE_ID.startswith("PLACEHOLDER"):
+        try:
+            await target.reply_photo(
+                photo=WELCOME_PHOTO_FILE_ID,
+                caption=text,
+                parse_mode="HTML",
+                reply_markup=kb,
+            )
+            return
+        except Exception as e:
+            logger.error(f"welcome photo failed: {e}")
+
+    await target.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
 # ---------------- QR SHOW ----------------
 async def show_qr(chat_id, context):
-    text = "💳 *Payment Details*\n\n"
+    text = "💳 <b>Payment Details</b>\n\n"
     if UPI_ID:
-        text += f"UPI ID: `{UPI_ID}`\n\n"
+        text += f"UPI ID: <code>{UPI_ID}</code>\n\n"
     text += "📸 QR scan karke payment karein\n"
-    text += "Phir *screenshot bhejein* yahan 👇"
+    text += "Phir <b>screenshot bhejein</b> yahan 👇"
 
     if QR_CODE_FILE_ID and not QR_CODE_FILE_ID.startswith("PLACEHOLDER"):
         try:
@@ -163,29 +243,22 @@ async def show_qr(chat_id, context):
                 chat_id=chat_id,
                 photo=QR_CODE_FILE_ID,
                 caption=text,
-                parse_mode="Markdown"
+                parse_mode="HTML",
             )
             return
         except Exception as e:
             logger.error(f"QR send failed: {e}")
 
-    await context.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+    await context.bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML")
 
 
-# ---------------- START ----------------
+# ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
-    user_context.pop(user_id, None)   # clear pending
-
-    if await is_member(user_id, context):
-        await update.message.reply_text(
-            "👋 Welcome! Select a game:", reply_markup=game_menu()
-        )
-    else:
-        await update.message.reply_text(
-            "⚠️ Bot use karne ke liye pehle hamara channel follow karein!",
-            reply_markup=join_menu()
-        )
+    user_context.pop(user_id, None)
+    first_name = update.effective_user.first_name or "Dost"
+    member = await is_member(user_id, context)
+    await send_welcome(update.message, first_name, member, context)
 
 
 # ---------------- BUTTON HANDLER ----------------
@@ -194,46 +267,46 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = query.from_user.id
     data = query.data
 
-    # ---- Admin actions ----
-    if data.startswith("approve:") or data.startswith("reject:"):
+    if data.startswith(("approve:", "reject:")):
         await handle_admin_action(query, context, user_id, data)
         return
 
-    # ---- Membership gate ----
     if data.startswith(("game:", "free:", "paid:", "plan:")):
         if not await is_member(user_id, context):
             await query.answer(
-                "⚠️ Pehle channel join karein! /start bhejein.",
-                show_alert=True
+                "⚠️ Pehle dono channel join karein! /start bhejein.",
+                show_alert=True,
             )
             return
 
-    # ---- VERIFY ----
     if data == "verify_join":
         if await is_member(user_id, context):
             await query.answer("✅ Verified!")
-            await query.edit_message_text(
-                "✅ Verified! Select a game:", reply_markup=game_menu()
-            )
+            first_name = query.from_user.first_name or "Dost"
+            try:
+                await query.message.delete()
+            except Exception:
+                pass
+            await send_welcome(query.message, first_name, True, context)
         else:
             await query.answer(
-                "❌ Aapne abhi tak channel join nahi kiya hai!",
-                show_alert=True
+                "❌ Aapne dono channel join nahi kiye!\n\n"
+                "1. Main Channel\n2. Shadow Free Chat\n"
+                "Phir Verify dabao.",
+                show_alert=True,
             )
         return
 
-    # ---- GAME SELECTED ----
     if data.startswith("game:"):
         await query.answer()
         game = data.split(":")[1]
         await query.edit_message_text(
-            f"🎮 Selected: *{game}*\n\nChoose server type:",
-            parse_mode="Markdown",
-            reply_markup=server_menu(game)
+            f"🎮 Selected: <b>{game}</b>\n\nChoose server type:",
+            parse_mode="HTML",
+            reply_markup=server_menu(game),
         )
         return
 
-    # ---- FREE ----
     if data.startswith("free:"):
         await query.answer("⏳ File bhej raha hai...")
         game = data.split(":")[1]
@@ -241,78 +314,77 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if not file_id or file_id.startswith("PLACEHOLDER"):
             await query.edit_message_text(
-                f"❌ *{game}* ki FREE file abhi available nahi hai.",
-                parse_mode="Markdown"
+                f"❌ <b>{game}</b> ki FREE file abhi available nahi hai.",
+                parse_mode="HTML",
             )
             return
 
         try:
-            # Video pehle (agar set)
             vid = VIDEOS.get(game)
             if vid and not vid.startswith("PLACEHOLDER"):
                 try:
                     await context.bot.send_video(
                         chat_id=user_id, video=vid,
-                        caption=f"🎬 *{game}* — Tutorial",
-                        parse_mode="Markdown"
+                        caption=f"🎬 <b>{game}</b> — Tutorial",
+                        parse_mode="HTML",
                     )
                 except Exception as e:
                     logger.warning(f"video fail: {e}")
 
             await context.bot.send_document(
                 chat_id=user_id, document=file_id,
-                caption=f"🎁 FREE file for *{game}*!",
-                parse_mode="Markdown"
+                caption=f"🎁 FREE file for <b>{game}</b>!",
+                parse_mode="HTML",
             )
             await query.edit_message_text(
-                f"✅ Free file sent for *{game}*.",
-                parse_mode="Markdown",
+                f"✅ Free file sent for <b>{game}</b>.",
+                parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([[
                     InlineKeyboardButton("🔙 Back", callback_data="back_main")
-                ]])
+                ]]),
             )
 
             if ADMIN_USERNAME:
                 await context.bot.send_message(
                     chat_id=user_id,
-                    text="🔑 *Key lene ke liye Admin ko DM karein:*",
-                    parse_mode="Markdown",
+                    text="🔑 <b>Key lene ke liye Admin ko DM karein:</b>",
+                    parse_mode="HTML",
                     reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("🔑 Get Key",
-                            url=f"https://t.me/{ADMIN_USERNAME}")
-                    ]])
+                        InlineKeyboardButton(
+                            "🔑 Get Key",
+                            url=f"https://t.me/{ADMIN_USERNAME}",
+                        )
+                    ]]),
                 )
         except Exception as e:
             logger.error(f"free send failed: {e}")
-            await query.edit_message_text(f"❌ Error: `{str(e)[:150]}`", parse_mode="Markdown")
+            await query.edit_message_text(
+                f"❌ Error: <code>{str(e)[:150]}</code>",
+                parse_mode="HTML",
+            )
         return
 
-    # ---- PAID → Show Plans ----
     if data.startswith("paid:"):
         await query.answer()
         game = data.split(":")[1]
 
-        file_id = PAID_FILES.get(game)
-        if not file_id or file_id.startswith("PLACEHOLDER"):
+        if not PAID_FILES.get(game) or PAID_FILES.get(game).startswith("PLACEHOLDER"):
             await query.edit_message_text(
-                f"💎 *{game}* VIP abhi available nahi hai.\nAdmin se contact karein.",
-                parse_mode="Markdown"
+                f"💎 <b>{game}</b> VIP abhi available nahi hai.\nAdmin se contact karein.",
+                parse_mode="HTML",
             )
             return
 
         await query.edit_message_text(
-            f"💎 *Paid Server for {game}*\n\n"
+            f"💎 <b>Paid Server for {game}</b>\n\n"
             f"📅 Apna plan select karein:",
-            parse_mode="Markdown",
-            reply_markup=plans_menu(game)
+            parse_mode="HTML",
+            reply_markup=plans_menu(game),
         )
         return
 
-    # ---- PLAN SELECTED → Show QR ----
     if data.startswith("plan:"):
-        parts = data.split(":")
-        game = parts[1]
-        plan_key = parts[2]
+        _, game, plan_key = data.split(":")
         plan = PAYMENT_PLANS.get(plan_key)
         if not plan:
             await query.answer("Invalid plan", show_alert=True)
@@ -322,15 +394,14 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await query.answer()
         await query.edit_message_text(
-            f"💳 *{plan['label']}* — ₹{plan['amount']}\n"
-            f"🎮 Game: {game}\n\n"
+            f"💳 <b>{plan['label']}</b> — ₹{plan['amount']}\n"
+            f"🎮 Game: <b>{game}</b>\n\n"
             f"👇 Payment karein, phir screenshot bhejein:",
-            parse_mode="Markdown"
+            parse_mode="HTML",
         )
         await show_qr(user_id, context)
         return
 
-    # ---- BACK ----
     if data == "back_main":
         await query.answer()
         await query.edit_message_text(
@@ -360,6 +431,9 @@ async def handle_admin_action(query, context, user_id, data):
 
     if action == "approve":
         payment["status"] = "approved"
+        auto_key = generate_key(game, payment["plan_key"])
+        payment["key"] = auto_key
+        payment["key_sent"] = True
         save_payments()
 
         await query.answer("✅ Approved!")
@@ -368,59 +442,63 @@ async def handle_admin_action(query, context, user_id, data):
         except Exception:
             pass
         await query.message.reply_text(
-            f"✅ Payment `{payment_id}` approved\n"
-            f"📤 Delivering to user...",
-            parse_mode="Markdown"
+            f"✅ Payment <code>{payment_id}</code> approved\n"
+            f"🔑 Key: <code>{auto_key}</code>\n"
+            f"📤 Delivering...",
+            parse_mode="HTML",
         )
 
-        # ---- Deliver file + video ----
         delivered = []
-        file_id = PAID_FILES.get(game)
-        if file_id and not file_id.startswith("PLACEHOLDER"):
-            try:
-                await context.bot.send_document(
-                    chat_id=buyer_id, document=file_id,
-                    caption=f"💎 VIP file — *{game}* ({plan['label']})",
-                    parse_mode="Markdown"
-                )
-                delivered.append("file")
-            except Exception as e:
-                logger.error(f"file delivery: {e}")
 
         vid = VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
                 await context.bot.send_video(
                     chat_id=buyer_id, video=vid,
-                    caption=f"🎬 {game} steps video",
-                    parse_mode="Markdown"
+                    caption=f"🎬 <b>{game}</b> — Steps Video",
+                    parse_mode="HTML",
                 )
                 delivered.append("video")
             except Exception as e:
                 logger.error(f"video delivery: {e}")
 
-        # ---- Confirm to buyer ----
+        file_id = PAID_FILES.get(game)
+        if file_id and not file_id.startswith("PLACEHOLDER"):
+            try:
+                await context.bot.send_document(
+                    chat_id=buyer_id, document=file_id,
+                    caption=f"💎 VIP file — <b>{game}</b> ({plan['label']})",
+                    parse_mode="HTML",
+                )
+                delivered.append("file")
+            except Exception as e:
+                logger.error(f"file delivery: {e}")
+
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
-                text=f"✅ *Payment Approved!*\n\n"
-                     f"🆔 `{payment_id}`\n"
-                     f"🎮 {game} — {plan['label']}\n"
-                     f"💰 ₹{plan['amount']}\n\n"
-                     f"🔑 Key Admin jaldi bhejega.",
-                parse_mode="Markdown"
+                text=(
+                    f"🎉 <b>Payment Approved!</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                    f"🆔 <code>{payment_id}</code>\n"
+                    f"🎮 {game}\n"
+                    f"📅 {plan['label']}\n"
+                    f"💰 ₹{plan['amount']}\n\n"
+                    f"🔐 <b>Your Key:</b>\n"
+                    f"<code>{auto_key}</code>\n\n"
+                    f"📌 Key save kar lo!",
+                ),
+                parse_mode="HTML",
             )
+            delivered.append("key")
         except Exception as e:
-            logger.error(f"confirm to buyer: {e}")
+            logger.error(f"key delivery: {e}")
 
         await query.message.reply_text(
-            f"✅ Delivered: {', '.join(delivered) if delivered else 'nothing'}\n"
-            f"🔑 Ab key bhejo:\n"
-            f"`/key {payment_id} <KEY_VALUE>`",
-            parse_mode="Markdown"
+            f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}",
         )
 
-    else:  # reject
+    else:
         payment["status"] = "rejected"
         save_payments()
 
@@ -429,15 +507,20 @@ async def handle_admin_action(query, context, user_id, data):
             await query.edit_message_reply_markup(reply_markup=None)
         except Exception:
             pass
-        await query.message.reply_text(f"❌ Payment `{payment_id}` rejected", parse_mode="Markdown")
+        await query.message.reply_text(
+            f"❌ Payment <code>{payment_id}</code> rejected",
+            parse_mode="HTML",
+        )
 
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
-                text=f"❌ *Payment Rejected*\n\n"
-                     f"🆔 `{payment_id}`\n"
-                     f"Screenshot verify nahi hui. Admin se contact karein.",
-                parse_mode="Markdown"
+                text=(
+                    f"❌ <b>Payment Rejected</b>\n\n"
+                    f"🆔 <code>{payment_id}</code>\n"
+                    f"Screenshot verify nahi hui. Admin se contact karein."
+                ),
+                parse_mode="HTML",
             )
         except Exception as e:
             logger.error(f"reject notify: {e}")
@@ -449,7 +532,7 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
 
     if user_id not in user_context:
-        return    # no active payment context → ignore
+        return
 
     ctx = user_context.pop(user_id)
     game     = ctx["game"]
@@ -458,7 +541,6 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not plan:
         return
 
-    # Create payment record
     payment_id = generate_payment_id()
     payments[payment_id] = {
         "user_id": user_id,
@@ -474,13 +556,12 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     save_payments()
 
-    # Forward screenshot to admin
     if ADMIN_ID:
         try:
             await context.bot.forward_message(
                 chat_id=ADMIN_ID,
                 from_chat_id=user_id,
-                message_id=update.message.message_id
+                message_id=update.message.message_id,
             )
         except Exception as e:
             logger.error(f"forward screenshot: {e}")
@@ -489,28 +570,27 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=(
-                    f"💳 *New Payment Request*\n\n"
-                    f"🆔 ID: `{payment_id}`\n"
-                    f"👤 @{user.username or 'N/A'} (`{user_id}`)\n"
-                    f"🎮 Game: {game}\n"
-                    f"📅 Plan: {plan['label']}\n"
+                    f"💳 <b>New Payment Request</b>\n\n"
+                    f"🆔 <code>{payment_id}</code>\n"
+                    f"👤 @{user.username or 'N/A'} (<code>{user_id}</code>)\n"
+                    f"🎮 {game}\n"
+                    f"📅 {plan['label']}\n"
                     f"💰 ₹{plan['amount']}\n\n"
                     f"⬆️ Screenshot verify karo:"
                 ),
-                parse_mode="Markdown",
-                reply_markup=admin_action_menu(payment_id)
+                parse_mode="HTML",
+                reply_markup=admin_action_menu(payment_id),
             )
         except Exception as e:
             logger.error(f"admin notify: {e}")
 
-    # Confirm to user
     await update.message.reply_text(
-        f"✅ *Screenshot received!*\n\n"
-        f"🆔 Payment ID: `{payment_id}`\n"
+        f"✅ <b>Screenshot received!</b>\n\n"
+        f"🆔 Payment ID: <code>{payment_id}</code>\n"
         f"🎮 {game} — {plan['label']}\n"
         f"💰 ₹{plan['amount']}\n\n"
         f"⏳ Admin verify karega. Approve hone pe file + video + key milega.",
-        parse_mode="Markdown"
+        parse_mode="HTML",
     )
 
 
@@ -518,15 +598,12 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
-        await update.message.reply_text("❌ Admin only")
         return
 
     parts = update.message.text.split(None, 2)
     if len(parts) < 3:
         await update.message.reply_text(
-            "Usage: `/key <payment_id> <key_value>`\n"
-            "Example: `/key P0001 ABCD-1234`",
-            parse_mode="Markdown"
+            "Usage: <code>/key P0001 ABCD-1234</code>", parse_mode="HTML"
         )
         return
 
@@ -535,36 +612,33 @@ async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     payment = payments.get(payment_id)
     if not payment:
-        await update.message.reply_text(f"❌ Payment `{payment_id}` nahi mila", parse_mode="Markdown")
+        await update.message.reply_text(f"❌ {payment_id} not found")
         return
     if payment["status"] != "approved":
-        await update.message.reply_text(
-            f"❌ Status: {payment['status']}. Pehle approve karein"
-        )
+        await update.message.reply_text(f"❌ Status: {payment['status']}")
         return
     if payment.get("key_sent"):
-        await update.message.reply_text("⚠️ Key already sent")
+        await update.message.reply_text("⚠️ Key already sent (auto)")
         return
 
     try:
         await context.bot.send_message(
             chat_id=payment["user_id"],
             text=(
-                f"🔑 *Your Key*\n\n"
-                f"🆔 Payment: `{payment_id}`\n"
-                f"🎮 Game: {payment['game']}\n"
-                f"📅 Plan: {payment['plan_label']}\n\n"
-                f"🔐 *Key:*\n`{key_value}`\n\n"
-                f"✅ Enjoy!"
+                f"🔑 <b>Your Key</b>\n\n"
+                f"🆔 <code>{payment_id}</code>\n"
+                f"🎮 {payment['game']}\n"
+                f"📅 {payment['plan_label']}\n\n"
+                f"🔐 <code>{key_value}</code>"
             ),
-            parse_mode="Markdown"
+            parse_mode="HTML",
         )
         payment["key"] = key_value
         payment["key_sent"] = True
         save_payments()
-        await update.message.reply_text(f"✅ Key sent for `{payment_id}`", parse_mode="Markdown")
+        await update.message.reply_text(f"✅ Key sent for {payment_id}")
     except Exception as e:
-        await update.message.reply_text(f"❌ Failed: {e}")
+        await update.message.reply_text(f"❌ {e}")
 
 
 async def cmd_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -577,24 +651,43 @@ async def cmd_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("✅ No pending payments")
         return
 
-    text = "⏳ *Pending Payments:*\n\n"
+    text = "⏳ <b>Pending Payments:</b>\n\n"
     for pid, p in pending:
         text += (
-            f"`{pid}` — @{p['username']}\n"
+            f"<code>{pid}</code> — @{p['username']}\n"
             f"  {p['game']} / {p['plan_label']} / ₹{p['amount']}\n\n"
         )
-    await update.message.reply_text(text, parse_mode="Markdown")
+    await update.message.reply_text(text, parse_mode="HTML")
 
 
-# ---------------- /save (File ID Capture) ----------------
+async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    user_payments = [
+        (pid, p) for pid, p in payments.items()
+        if p["user_id"] == user_id and p["status"] == "approved"
+    ]
+    if not user_payments:
+        await update.message.reply_text("❌ Aapki koi approved payment nahi hai.")
+        return
+
+    text = "🔑 <b>Your Keys:</b>\n\n"
+    for pid, p in user_payments:
+        text += (
+            f"🆔 <code>{pid}</code> — {p['game']}\n"
+            f"📅 {p['plan_label']}\n"
+            f"🔐 <code>{p.get('key', 'N/A')}</code>\n\n"
+        )
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
+# ---------------- /save ----------------
 async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
 
     msg = update.message
-    obj = None
-    kind = None
+    obj, kind = None, None
     if msg.document: obj, kind = msg.document, "DOCUMENT"
     elif msg.video:  obj, kind = msg.video, "VIDEO"
     elif msg.photo:  obj, kind = msg.photo[-1], "PHOTO"
@@ -607,12 +700,11 @@ async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = getattr(obj, "file_name", "N/A")
 
     await msg.reply_text(
-        f"✅ *{kind} ID*\n\n"
-        f"📄 `{name}`\n"
+        f"✅ <b>{kind} ID</b>\n\n"
+        f"📄 <code>{name}</code>\n"
         f"📊 {size:.2f} MB\n\n"
-        f"🔑 `{obj.file_id}`\n\n"
-        f"👆 Copy karo",
-        parse_mode="Markdown"
+        f"🔑 <code>{obj.file_id}</code>",
+        parse_mode="HTML",
     )
 
 
@@ -628,19 +720,18 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("key", cmd_key))
     app.add_handler(CommandHandler("pending", cmd_pending))
+    app.add_handler(CommandHandler("mykey", cmd_mykey))
     app.add_handler(CallbackQueryHandler(button_handler))
 
-    # /save caption wali files → file_id capture
     app.add_handler(MessageHandler(
         (filters.Document.ALL | filters.VIDEO | filters.PHOTO) &
         filters.CaptionRegex(r"(?i)^/save"),
-        capture_file_id
+        capture_file_id,
     ))
 
-    # Screenshot handler (photo ya image document) — payment ke liye
     app.add_handler(MessageHandler(
         filters.PHOTO | filters.Document.IMAGE,
-        handle_screenshot
+        handle_screenshot,
     ))
 
     logger.info("🤖 Bot starting...")
