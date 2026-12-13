@@ -35,23 +35,22 @@ PAID_FILES = {
 }
 
 VIDEOS = {
-    "BGMI": "PLACEHOLDER",
-    "BGMI_AIR": "PLACEHOLDER",
-    "PUBG_GLOBAL": "PLACEHOLDER",
-    "BGMI_KR": "PLACEHOLDER",
+    "BGMI": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
+    "BGMI_AIR": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
+    "PUBG_GLOBAL": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
+    "BGMI_KR": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
 }
 
 # ---------------- PAYMENT PLANS ----------------
 # Note: User ne 171/173/177 days likha tha — prices ke hisaab se 1/3/7 days maana hai
 PAYMENT_PLANS = {
-    "p_5h":  {"label": "5 Hours",  "amount": 50,   "order": 1},
-    "p_12h": {"label": "12 Hours", "amount": 70,   "order": 2},
-    "p_1d":  {"label": "1 Day",    "amount": 100,  "order": 3},
-    "p_3d":  {"label": "3 Days",   "amount": 250,  "order": 4},
-    "p_7d":  {"label": "7 Days",   "amount": 500,  "order": 5},
-    "p_14d": {"label": "14 Days",  "amount": 700,  "order": 6},
-    "p_30d": {"label": "30 Days",  "amount": 899,  "order": 7},
-    "p_60d": {"label": "60 Days",  "amount": 1199, "order": 8},
+    "p_12h": {"label": "12 Hours", "amount": 50,   "order": 2},
+    "p_1d":  {"label": "1 Day",    "amount": 99,  "order": 3},
+    "p_3d":  {"label": "3 Days",   "amount": 199,  "order": 4},
+    "p_7d":  {"label": "7 Days",   "amount": 299,  "order": 5},
+    "p_14d": {"label": "15 Days",  "amount": 449,  "order": 6},
+    "p_30d": {"label": "30 Days",  "amount": 599,  "order": 7},
+    "p_60d": {"label": "60 Days",  "amount": 699, "order": 8},
 }
 
 
