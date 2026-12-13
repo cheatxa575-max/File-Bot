@@ -125,21 +125,32 @@ def generate_key(game, plan_key):
 
 # ---------------- MEMBERSHIP CHECK ----------------
 async def is_member(user_id, context):
-    if not FORCE_CHANNEL and not SHADOW_CHAT_CHANNEL:
+    """Check user in ALL 3 channels."""
+    channels = [
+        ("main",     FORCE_CHANNEL),
+        ("shadow",   SHADOW_CHAT_CHANNEL),
+        ("feedback", FEEDBACK_CHANNEL),
+    ]
+
+    # Agar koi bhi channel set nahi → allow
+    if not any(chat for _, chat in channels):
         return True
 
-    for label, chat in [("main", FORCE_CHANNEL), ("shadow", SHADOW_CHAT_CHANNEL)]:
+    for label, chat in channels:
         if not chat:
             continue
         try:
-            member = await context.bot.get_chat_member(chat_id=chat, user_id=user_id)
+            member = await context.bot.get_chat_member(
+                chat_id=chat, user_id=user_id
+            )
             ok = member.status in ('creator', 'administrator', 'member')
             if not ok and member.status == 'restricted' and getattr(member, 'is_member', False):
                 ok = True
             if not ok:
+                logger.info(f"User {user_id} not in {label}")
                 return False
         except Exception as e:
-            logger.error(f"{label} member check error: {e}")
+            logger.error(f"{label} check error: {e}")
             return False
     return True
 
@@ -202,17 +213,18 @@ async def send_welcome(target, first_name, member_flag, context):
         )
         kb = game_menu()
     else:
-        text = (
-            f"<b>⚠️ RUKO, {first_name}!</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n\n"
-            f"🔒 Bot use karne ke liye pehle\n"
-            f"<b>DONO channels join</b> karo:\n\n"
-            f"  📢 <b>Main Channel</b>\n"
-            f"  💬 <b>Shadow Free Chat</b>\n\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"✅ Join karke <b>Verify</b> dabao 👇"
-        )
-        kb = join_menu()
+    text = (
+        f"<b>⚠️ RUKO, {first_name}!</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"🔒 Bot use karne ke liye pehle\n"
+        f"<b>TEENO channels join</b> karo:\n\n"
+        f"  1️⃣ 📢 <b>Main Channel</b>\n"
+        f"  2️⃣ 💬 <b>Shadow Free Chat</b>\n"
+        f"  3️⃣ 💬 <b>Feedback Channel</b>\n\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"✅ Sab join karke <b>Verify</b> dabao 👇"
+    )
+    kb = join_menu()
 
     if WELCOME_PHOTO_FILE_ID and not WELCOME_PHOTO_FILE_ID.startswith("PLACEHOLDER"):
         try:
