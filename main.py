@@ -11,23 +11,26 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-
 FORCE_CHANNEL = os.getenv("FORCE_CHANNEL")
 CHANNEL_LINK = os.getenv("CHANNEL_LINK")
 FEEDBACK_LINK = os.getenv("FEEDBACK_LINK")
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
 
 
-# 🎁 FREE Server Files
+# 🎁 FREE / PUBLIC Files — Har game ki alag file
 FREE_FILES = {
-    "BGMI": "BQACAgUAAxkBAAIBEGseQ3z6d0SRyPiM_ddY8dsCyP7_AAKtIQACSO7pVHbiYyr9NLKLPQQ",
-    "BGMI_AIR": "BQACAgUAAxkBAAIBEmseRIpIpoUlVAErnZGQhLjn7-XyAAKsIQACSO7pVKz-XN5BVgokPQQ",
+    "BGMI": "PLACEHOLDER",
+    "BGMI_AIR": "PLACEHOLDER",
+    "PUBG_GLOBAL": "PLACEHOLDER",
+    "BGMI_KR": "PLACEHOLDER",
 }
 
-# 💎 PAID Server Files (VIP CORE)
+# 💎 PAID / VIP Files — Har game ki alag file
 PAID_FILES = {
-    "BGMI": "PASTE_BGMI_PAID_FILE_ID_HERE",  # ← apni paid BGMI file ID daalo
-    "BGMI_AIR": "BQACAgUAAxkBAAIBEmseRIpIpoUlVAErnZGQhLjn7-XyAAKsIQACSO7pVKz-XN5BVgokPQQ",  # same as free
+    "BGMI": "PLACEHOLDER",
+    "BGMI_AIR": "PLACEHOLDER",
+    "PUBG_GLOBAL": "PLACEHOLDER",
+    "BGMI_KR": "PLACEHOLDER",
 }
 
 
@@ -62,7 +65,7 @@ def game_menu():
         [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
         [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
         [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
-        [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")]
+        [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")],
     ]
     return InlineKeyboardMarkup(kb)
 
@@ -71,7 +74,16 @@ def join_menu():
     kb = [
         [InlineKeyboardButton("📢 Follow Channel", url=CHANNEL_LINK)],
         [InlineKeyboardButton("💬 Feedback Channel", url=FEEDBACK_LINK)],
-        [InlineKeyboardButton("✅ Verify Join", callback_data="verify_join")]
+        [InlineKeyboardButton("✅ Verify Join", callback_data="verify_join")],
+    ]
+    return InlineKeyboardMarkup(kb)
+
+
+def server_menu(game):
+    kb = [
+        [InlineKeyboardButton("🎁 Public Server (FREE)", callback_data=f"free:{game}")],
+        [InlineKeyboardButton("💎 Paid Server (VIP)", callback_data=f"paid:{game}")],
+        [InlineKeyboardButton("🔙 Back", callback_data="back_main")],
     ]
     return InlineKeyboardMarkup(kb)
 
@@ -88,14 +100,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚠️ Bot use karne ke liye pehle hamara channel follow karein!",
             reply_markup=join_menu()
         )
-
-
-# ---------------- /id ----------------
-async def get_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        f"🆔 Your Telegram ID: `{update.effective_user.id}`",
-        parse_mode="Markdown"
-    )
 
 
 # ---------------- BUTTON HANDLER ----------------
@@ -131,15 +135,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("game:"):
         await query.answer()
         game = data.split(":")[1]
-        kb = [
-            [InlineKeyboardButton("💎 Paid Server (VIP CORE)", callback_data=f"paid:{game}")],
-            [InlineKeyboardButton("🎁 Public Server (FREE CORE)", callback_data=f"free:{game}")],
-            [InlineKeyboardButton("🔙 Back", callback_data="back_main")]
-        ]
         await query.edit_message_text(
             f"🎮 Selected: *{game}*\n\nChoose server type:",
             parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup(kb)
+            reply_markup=server_menu(game)
         )
         return
 
@@ -149,9 +148,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         game = data.split(":")[1]
 
         file_id = FREE_FILES.get(game)
-        if not file_id or file_id.startswith("PASTE_"):
+        if not file_id or file_id.startswith("PLACEHOLDER"):
             await query.edit_message_text(
-                f"❌ *{game}* ke liye FREE file abhi set nahi hai.\nAdmin se contact karein.",
+                f"❌ *{game}* ki FREE file abhi available nahi hai.\nAdmin se contact karein.",
                 parse_mode="Markdown"
             )
             return
@@ -165,26 +164,28 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             await query.edit_message_text(
                 f"✅ Free file sent for *{game}*.",
-                parse_mode="Markdown"
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_main")
+                ]])
             )
 
             if ADMIN_USERNAME:
-                key_kb = [[
-                    InlineKeyboardButton(
-                        "🔑 Get Key (DM Admin)",
-                        url=f"https://t.me/{ADMIN_USERNAME}"
-                    )
-                ]]
                 await context.bot.send_message(
                     chat_id=user_id,
-                    text="🔑 *Key lene ke liye neeche wale button par click karke Admin ko DM karein.*",
-                    reply_markup=InlineKeyboardMarkup(key_kb),
-                    parse_mode="Markdown"
+                    text="🔑 *Key lene ke liye Admin ko DM karein:*",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton(
+                            "🔑 Get Key (DM Admin)",
+                            url=f"https://t.me/{ADMIN_USERNAME}"
+                        )
+                    ]])
                 )
         except Exception as e:
             logger.error(f"free send_document failed for {user_id}: {e}")
             await query.edit_message_text(
-                f"❌ Free file bhejne mein error: `{str(e)[:150]}`",
+                f"❌ Free file error: `{str(e)[:150]}`",
                 parse_mode="Markdown"
             )
         return
@@ -195,39 +196,41 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         game = data.split(":")[1]
 
         file_id = PAID_FILES.get(game)
-
-        # Agar paid file available nahi → admin se contact button
-        if not file_id or file_id.startswith("PASTE_"):
+        if not file_id or file_id.startswith("PLACEHOLDER"):
+            # Paid file nahi → admin DM button
             kb = []
             if ADMIN_USERNAME:
                 kb.append([InlineKeyboardButton(
                     "💬 Buy VIP (DM Admin)",
                     url=f"https://t.me/{ADMIN_USERNAME}"
                 )])
+            kb.append([InlineKeyboardButton("🔙 Back", callback_data="back_main")])
             await query.edit_message_text(
-                f"💎 *Paid Server (VIP CORE) for {game}*\n\n"
-                f"VIP access aur paid file ke liye Admin se contact karein.",
+                f"💎 *Paid Server (VIP) for {game}*\n\n"
+                f"VIP access ke liye Admin se contact karein.",
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup(kb) if kb else None
+                reply_markup=InlineKeyboardMarkup(kb)
             )
             return
 
-        # Paid file available → bhejo
         try:
             await context.bot.send_document(
                 chat_id=user_id,
                 document=file_id,
-                caption=f"💎 Here is your VIP CORE file for *{game}*!",
+                caption=f"💎 Here is your VIP file for *{game}*!",
                 parse_mode="Markdown"
             )
             await query.edit_message_text(
                 f"✅ VIP file sent for *{game}*.",
-                parse_mode="Markdown"
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("🔙 Back to Menu", callback_data="back_main")
+                ]])
             )
         except Exception as e:
             logger.error(f"paid send_document failed for {user_id}: {e}")
             await query.edit_message_text(
-                f"❌ VIP file bhejne mein error: `{str(e)[:150]}`",
+                f"❌ VIP file error: `{str(e)[:150]}`",
                 parse_mode="Markdown"
             )
         return
@@ -239,46 +242,34 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
 
-# ---------------- FILE_ID CAPTURE (ADMIN) ----------------
+# ---------------- /save (Admin File ID Capture) ----------------
 async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin file bheje + caption /save → bot file_id dega."""
     user_id = update.effective_user.id
-
     if ADMIN_ID and user_id != ADMIN_ID:
-        await update.message.reply_text("❌ Yeh command sirf admin ke liye hai.")
+        await update.message.reply_text("❌ Sirf admin.")
         return
 
     msg = update.message
     file_obj = None
-
-    if msg.document:
-        file_obj = msg.document
-    elif msg.video:
-        file_obj = msg.video
-    elif msg.audio:
-        file_obj = msg.audio
-    elif msg.photo:
-        file_obj = msg.photo[-1]
-    elif msg.animation:
-        file_obj = msg.animation
+    if msg.document: file_obj = msg.document
+    elif msg.video: file_obj = msg.video
+    elif msg.audio: file_obj = msg.audio
+    elif msg.photo: file_obj = msg.photo[-1]
+    elif msg.animation: file_obj = msg.animation
 
     if not file_obj:
-        await msg.reply_text(
-            "❌ Koi file nahi mili.\n\n"
-            "📎 File bhejo caption ke saath `/save`."
-        )
+        await msg.reply_text("❌ File nahi mili. File bhejo `/save` caption ke saath.")
         return
 
     size_mb = getattr(file_obj, "file_size", 0) / 1024 / 1024
     name = getattr(file_obj, "file_name", "N/A")
 
     await msg.reply_text(
-        f"✅ **File ID captured!**\n\n"
-        f"📄 **Name:** `{name}`\n"
-        f"📊 **Size:** {size_mb:.2f} MB\n\n"
-        f"🔑 **File ID:**\n"
-        f"`{file_obj.file_id}`\n\n"
-        f"👆 Copy karke FREE_FILES ya PAID_FILES mein daalo.",
+        f"✅ *File ID captured!*\n\n"
+        f"📄 Name: `{name}`\n"
+        f"📊 Size: {size_mb:.2f} MB\n\n"
+        f"🔑 *File ID:*\n`{file_obj.file_id}`\n\n"
+        f"👆 Copy karke `FREE_FILES` ya `PAID_FILES` mein daalo.",
         parse_mode="Markdown"
     )
     logger.info(f"Admin captured file_id: {file_obj.file_id}")
@@ -287,21 +278,12 @@ async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------- MAIN ----------------
 def main():
     if not BOT_TOKEN:
-        raise SystemExit("❌ BOT_TOKEN missing! .env file check karo.")
-    if not FORCE_CHANNEL:
-        logger.warning("⚠️ FORCE_CHANNEL not set — force-join disabled.")
-    if not ADMIN_USERNAME:
-        logger.warning("⚠️ ADMIN_USERNAME not set — DM button disabled.")
-    if ADMIN_ID == 0:
-        logger.warning("⚠️ ADMIN_ID not set — /save sabke liye khula hai!")
+        raise SystemExit("❌ BOT_TOKEN missing!")
 
     app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("id", get_id))
     app.add_handler(CallbackQueryHandler(button_handler))
-
-    # Admin file_id capture — /save caption ke saath
     app.add_handler(MessageHandler(
         (filters.Document.ALL | filters.VIDEO | filters.AUDIO |
          filters.PHOTO | filters.ANIMATION) &
