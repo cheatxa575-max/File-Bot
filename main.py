@@ -54,6 +54,57 @@ VIDEOS = {
 }
 
 
+# 🎮 Game Titles — Har game ka apna title
+GAME_TITLES = {
+    "BGMI":        "BGMI OFFICIAL PUBLIC PAK V6",
+    "BGMI_AIR":    "BGMI AIR OFFICIAL PUBLIC PAK V6",
+    "PUBG_GLOBAL": "PUBG GLOBAL OFFICIAL PUBLIC PAK V6",
+    "BGMI_KR":     "BGMI KR OFFICIAL PUBLIC PAK V6",
+}
+
+# 📝 Common Description — Sab games ke liye same
+PAK_DESCRIPTION = (
+    "━━━━━━━━━━━━━━━━━━\n\n"
+    "👑 <b>ESP System</b> 🔽\n"
+    "⭐ Item / Vehicle ESP\n"
+    "⭐ Enemy Name + Health Bar\n"
+    "⭐ ESP Line / Box / Antenna\n"
+    "⭐ Map Tracking\n"
+    "⭐ Wall Hack\n\n"
+    "🤜 <b>Combat Mods</b> 🔽\n"
+    "✅ Soft Aimbot\n"
+    "✅ Less Recoil Adaptive\n"
+    "✅ Small Crosshair\n"
+    "✅ Fast Bullet Registration\n\n"
+    "🎮 <b>Visual Mods</b> 🔽\n"
+    "✔️ Fully Customizable Wall Vision\n"
+    "✔️ iPad View\n"
+    "✔️ All Skins Menu\n\n"
+    "🌿 <b>Environment Control</b> 🔽\n"
+    "✅ No Grass\n"
+    "✅ No Fog\n\n"
+    "⚡️ <b>Ultra Performance</b> 🔽\n"
+    "✅ 165 FPS Unlocked\n"
+    "✅ No Lag\n"
+    "✅ No Crash\n\n"
+    "🛡 <b>Advanced Security</b> 🔽\n"
+    "✅ Safety Bypass Improved\n"
+    "✅ HWID Randomizer\n"
+    "✅ No Client Data Error\n"
+    "✅ No Security Violation\n\n"
+    "🚀 <b>Direct Apply</b> – No Firewall Needed\n\n"
+    "⚙️🗂 <i>Everything Fully Customizable</i>\n\n"
+    "⚙️ <b>Build By SecureX Rebrand Automation Bot</b> 📬\n\n"
+    "➡️ <i>Built for Smooth &amp; Safe Gameplay!</i>"
+)
+
+
+def get_pak_caption(game, prefix=""):
+    """Game ke hisaab se title + common description return karta hai."""
+    title = GAME_TITLES.get(game, f"{game} OFFICIAL PUBLIC PAK V6")
+    return f"{prefix}<b>{title}</b>\n{PAK_DESCRIPTION}"
+
+
 # ---------------- PAYMENT PLANS ----------------
 PAYMENT_PLANS = {
     "p_12h": {"label": "12 Hours", "amount": 50,   "order": 2},
@@ -348,7 +399,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             await context.bot.send_document(
                 chat_id=user_id, document=file_id,
-                caption=f"🎁 FREE file for <b>{game}</b>!",
+                caption=get_pak_caption(game),
                 parse_mode="HTML",
             )
             await query.edit_message_text(
@@ -478,16 +529,22 @@ async def handle_admin_action(query, context, user_id, data):
                 logger.error(f"video delivery: {e}")
 
         file_id = PAID_FILES.get(game)
-        if file_id and not file_id.startswith("PLACEHOLDER"):
-            try:
-                await context.bot.send_document(
-                    chat_id=buyer_id, document=file_id,
-                    caption=f"💎 VIP file — <b>{game}</b> ({plan['label']})",
-                    parse_mode="HTML",
-                )
-                delivered.append("file")
-            except Exception as e:
-                logger.error(f"file delivery: {e}")
+if file_id and not file_id.startswith("PLACEHOLDER"):
+    try:
+        vip_prefix = (
+            f"<b>💎 VIP CORE — {plan['label']}</b>\n"
+            f"🆔 <code>{payment_id}</code>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+        )
+        await context.bot.send_document(
+            chat_id=buyer_id,
+            document=file_id,
+            caption=get_pak_caption(game, prefix=vip_prefix),
+            parse_mode="HTML",
+        )
+        delivered.append("file")
+    except Exception as e:
+        logger.error(f"file delivery: {e}")
 
         try:
             await context.bot.send_message(
