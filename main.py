@@ -56,7 +56,7 @@ async def is_member(user_id, context):
 # ---------------- KEYBOARDS ----------------
 def game_menu():
     kb = [
-        [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
+        [InlineKeyboardButton("BGMI", callback_data="BQACAgUAAxkBAAIBEGseQ3z6d0SRyPiM_ddY8dsCyP7_AAKtIQACSO7pVHbiYyr9NLKLPQQ")],
         [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
         [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
         [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")]
