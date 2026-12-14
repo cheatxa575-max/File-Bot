@@ -101,7 +101,7 @@ PAK_DESCRIPTION = (
 
 
 def get_pak_caption(game, prefix=""):
-    title = GAME_TITLES.get(game, f"{game} OFFICIAL PUBLIC PAK V6")
+    title = GAME_TITLES.get(game, f"{game} OFFICIAL PUBLIC PAK V7")
     return f"{prefix}<b>{title}</b>\n{PAK_DESCRIPTION}"
 
 
@@ -369,7 +369,6 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
 
-    # ➕ User register karo (broadcast ke liye)
     if user_id not in all_users:
         all_users.add(user_id)
         save_users()
@@ -816,7 +815,6 @@ async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------------- /alert (Broadcast) ----------------
 async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin alert mail sab users ko bheje."""
     user_id = update.effective_user.id
 
     if ADMIN_ID and user_id != ADMIN_ID:
@@ -910,6 +908,236 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# ---------------- /grant (Manual Paid Access) ----------------
+async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    admin_id = update.effective_user.id
+
+    if ADMIN_ID and admin_id != ADMIN_ID:
+        await update.message.reply_text("❌ Sirf admin yeh command use kar sakta hai.")
+        return
+
+    parts = update.message.text.split()
+    reply_msg = update.message.reply_to_message
+
+    if reply_msg and reply_msg.from_user:
+        if len(parts) < 3:
+            await update.message.reply_text(
+                "📝 <b>Usage (reply method):</b>\n"
+                "User ke message pe reply karke:\n"
+                "<code>/grant &lt;GAME&gt; &lt;PLAN&gt;</code>\n\n"
+                "Example: <code>/grant BGMI p_30d</code>\n\n"
+                "📝 <b>Usage (user_id method):</b>\n"
+                "<code>/grant &lt;USER_ID&gt; &lt;GAME&gt; &lt;PLAN&gt;</code>\n\n"
+                "Example: <code>/grant 684654367 BGMI p_30d</code>\n\n"
+                "🎮 <b>Games:</b> BGMI, BGMI_AIR, PUBG_GLOBAL, BGMI_KR\n"
+                "📅 <b>Plans:</b> p_12h, p_1d, p_3d, p_7d, p_14d, p_30d, p_60d",
+                parse_mode="HTML"
+            )
+            return
+
+        target_id = reply_msg.from_user.id
+        target_username = reply_msg.from_user.username or reply_msg.from_user.first_name or str(target_id)
+        game = parts[1].upper()
+        plan_key = parts[2].lower()
+    else:
+        if len(parts) < 4:
+            await update.message.reply_text(
+                "❌ Usage: <code>/grant &lt;user_id&gt; &lt;game&gt; &lt;plan&gt;</code>\n\n"
+                "Example: <code>/grant 684654367 BGMI p_30d</code>\n\n"
+                "Ya user ke message pe reply karke:\n"
+                "<code>/grant &lt;game&gt; &lt;plan&gt;</code>",
+                parse_mode="HTML"
+            )
+            return
+
+        try:
+            target_id = int(parts[1])
+        except ValueError:
+            await update.message.reply_text("❌ User ID number hona chahiye")
+            return
+
+        target_username = str(target_id)
+        game = parts[2].upper()
+        plan_key = parts[3].lower()
+
+    if game not in PAID_FILES:
+        await update.message.reply_text(
+            f"❌ Invalid game: <code>{game}</code>\n"
+            f"Valid: {', '.join(PAID_FILES.keys())}",
+            parse_mode="HTML"
+        )
+        return
+
+    plan = PAYMENT_PLANS.get(plan_key)
+    if not plan:
+        await update.message.reply_text(
+            f"❌ Invalid plan: <code>{plan_key}</code>\n"
+            f"Valid: {', '.join(PAYMENT_PLANS.keys())}",
+            parse_mode="HTML"
+        )
+        return
+
+    payment_id = generate_payment_id()
+    auto_key = generate_key(game, plan_key)
+
+    payments[payment_id] = {
+        "user_id": target_id,
+        "username": target_username,
+        "game": game,
+        "plan_key": plan_key,
+        "plan_label": plan["label"],
+        "amount": 0,
+        "status": "approved",
+        "key": auto_key,
+        "key_sent": True,
+        "granted_by_admin": True,
+        "created_at": datetime.now().isoformat(),
+    }
+    save_payments()
+
+    await update.message.reply_text(
+        f"✅ <b>Access Granted!</b>\n\n"
+        f"👤 User: <code>{target_id}</code>\n"
+        f"🎮 Game: <b>{game}</b>\n"
+        f"📅 Plan: <b>{plan['label']}</b>\n"
+        f"🆔 Payment ID: <code>{payment_id}</code>\n"
+        f"🔑 Key: <code>{auto_key}</code>\n\n"
+        f"📤 Delivering to user...",
+        parse_mode="HTML"
+    )
+
+    delivered = []
+
+    vid = VIDEOS.get(game)
+    if vid and not vid.startswith("PLACEHOLDER"):
+        try:
+            await context.bot.send_video(
+                chat_id=target_id, video=vid,
+                caption=f"🎬 <b>{game}</b> — Steps Video",
+                parse_mode="HTML",
+            )
+            delivered.append("video")
+        except Exception as e:
+            logger.error(f"grant video: {e}")
+
+    file_id = PAID_FILES.get(game)
+    if file_id and not file_id.startswith("PLACEHOLDER"):
+        try:
+            vip_prefix = (
+                f"<b>🎁 BONUS ACCESS — {plan['label']}</b>\n"
+                f"🆔 <code>{payment_id}</code>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+            )
+            await context.bot.send_document(
+                chat_id=target_id,
+                document=file_id,
+                caption=get_pak_caption(game, prefix=vip_prefix),
+                parse_mode="HTML",
+            )
+            delivered.append("file")
+        except Exception as e:
+            logger.error(f"grant file: {e}")
+
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text=(
+                f"🎉 <b>Special Access Granted!</b>\n"
+                f"━━━━━━━━━━━━━━━━━━\n\n"
+                f"🆔 <code>{payment_id}</code>\n"
+                f"🎮 {game}\n"
+                f"📅 {plan['label']}\n\n"
+                f"🔐 <b>Your Key:</b>\n"
+                f"<code>{auto_key}</code>\n\n"
+                f"📌 Key save kar lo!",
+            ),
+            parse_mode="HTML",
+        )
+        delivered.append("key")
+    except Exception as e:
+        logger.error(f"grant key: {e}")
+
+    await update.message.reply_text(
+        f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}"
+    )
+
+
+# ---------------- /revoke (Remove Access) ----------------
+async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    admin_id = update.effective_user.id
+    if ADMIN_ID and admin_id != ADMIN_ID:
+        return
+
+    parts = update.message.text.split()
+    if len(parts) < 2:
+        await update.message.reply_text(
+            "Usage: <code>/revoke &lt;payment_id&gt;</code>\n"
+            "Example: <code>/revoke P0001</code>",
+            parse_mode="HTML"
+        )
+        return
+
+    payment_id = parts[1].strip().upper()
+    payment = payments.get(payment_id)
+
+    if not payment:
+        await update.message.reply_text(f"❌ {payment_id} not found")
+        return
+
+    if payment["status"] == "revoked":
+        await update.message.reply_text("⚠️ Already revoked")
+        return
+
+    payment["status"] = "revoked"
+    save_payments()
+
+    await update.message.reply_text(
+        f"✅ Revoked: <code>{payment_id}</code>\n"
+        f"👤 <code>{payment['user_id']}</code>\n"
+        f"🎮 {payment['game']} — {payment['plan_label']}",
+        parse_mode="HTML"
+    )
+
+    try:
+        await context.bot.send_message(
+            chat_id=payment["user_id"],
+            text=(
+                f"❌ <b>Your VIP Access Revoked</b>\n\n"
+                f"🆔 <code>{payment_id}</code>\n"
+                f"🎮 {payment['game']}\n"
+                f"📅 {payment['plan_label']}\n\n"
+                f"Admin se contact karein."
+            ),
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        logger.error(f"revoke notify: {e}")
+
+
+# ---------------- /granted (List Granted Users) ----------------
+async def cmd_granted(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    granted = [
+        (pid, p) for pid, p in payments.items()
+        if p.get("granted_by_admin") and p["status"] == "approved"
+    ]
+
+    if not granted:
+        await update.message.reply_text("✅ Koi granted access nahi hai")
+        return
+
+    text = "🎁 <b>Granted Access:</b>\n\n"
+    for pid, p in granted:
+        text += (
+            f"<code>{pid}</code> — @{p['username']} (<code>{p['user_id']}</code>)\n"
+            f"  {p['game']} / {p['plan_label']}\n\n"
+        )
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
 # ---------------- /save ----------------
 async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
@@ -953,6 +1181,9 @@ def main():
     app.add_handler(CommandHandler("mykey", cmd_mykey))
     app.add_handler(CommandHandler("alert", cmd_alert))
     app.add_handler(CommandHandler("users", cmd_users))
+    app.add_handler(CommandHandler("grant", cmd_grant))
+    app.add_handler(CommandHandler("revoke", cmd_revoke))
+    app.add_handler(CommandHandler("granted", cmd_granted))
     app.add_handler(CallbackQueryHandler(button_handler))
 
     app.add_handler(MessageHandler(
