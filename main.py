@@ -1880,6 +1880,35 @@ async def cmd_master_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+# ---------------- /delmasterkey (Admin deletes Free Server master key) ----------------
+async def cmd_delete_master_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Delete the shared master key used by FREE servers only."""
+    admin_id = update.effective_user.id
+    if admin_id != ADMIN_ID:
+        return
+
+    if not get_master_key():
+        await update.message.reply_text("⚠️ Free Server master key pehle se set nahi hai.")
+        return
+
+    master_key_data["key"] = None
+    master_key_data["updated_at"] = datetime.now().isoformat()
+    try:
+        save_master_key()
+    except Exception:
+        await update.message.reply_text("❌ Master key delete nahi hui. Logs check karein.")
+        return
+
+    log_admin(admin_id, "MASTER_KEY_DELETE", "Free Server master key deleted")
+    await update.message.reply_text(
+        "✅ <b>Free Server Master Key Deleted!</b>\n\n"
+        "Ab FREE server par master key nahi bheji jayegi.\n"
+        "Nayi key set karne ke liye: <code>/setmasterkey &lt;KEY&gt;</code>\n"
+        "💎 Paid Server system par koi change nahi hua.",
+        parse_mode="HTML",
+    )
+
+
 # ---------------- /grant ----------------
 async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     admin_id = update.effective_user.id
@@ -2092,6 +2121,7 @@ async def setup_commands(app):
         BotCommand("voicechance", "🎲 Voice chance 0-100"),
         BotCommand("setmasterkey", "🔑 Free server master key set karo"),
         BotCommand("masterkey", "🔑 Current master key dekho"),
+        BotCommand("delmasterkey", "🗑 Free server master key delete karo"),
         BotCommand("grant", "🎁 Paid access do"),
         BotCommand("revoke", "❌ Access revoke"),
         BotCommand("granted", "📋 Granted users"),
@@ -2133,6 +2163,7 @@ def main():
     app.add_handler(CommandHandler("voicechance", cmd_voice_chance))
     app.add_handler(CommandHandler("setmasterkey", cmd_set_master_key))
     app.add_handler(CommandHandler("masterkey", cmd_master_key))
+    app.add_handler(CommandHandler("delmasterkey", cmd_delete_master_key))
     app.add_handler(CommandHandler("grant", cmd_grant))
     app.add_handler(CommandHandler("revoke", cmd_revoke))
     app.add_handler(CommandHandler("granted", cmd_granted))
