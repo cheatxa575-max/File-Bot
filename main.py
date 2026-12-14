@@ -1166,6 +1166,48 @@ async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# ---------------- BOT COMMAND MENU ----------------
+async def setup_commands(app):
+    """Telegram slash-command menu set karo."""
+    from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault
+
+    # 👤 Regular users ke liye
+    user_commands = [
+        BotCommand("start", "Bot start karein"),
+        BotCommand("mykey", "Apni keys dekhein"),
+    ]
+
+    # 👑 Admin ke liye (sab commands)
+    admin_commands = [
+        BotCommand("start", "Bot start karein"),
+        BotCommand("mykey", "Apni keys dekhein"),
+        BotCommand("key", "Manual key bhejo — /key P0001 ABCD"),
+        BotCommand("pending", "Pending payments dekho"),
+        BotCommand("alert", "Broadcast — /alert message"),
+        BotCommand("users", "Total users count"),
+        BotCommand("save", "File/Video ID capture karo"),
+        BotCommand("grant", "Paid access do — /grant ID GAME PLAN"),
+        BotCommand("revoke", "Access wapas lo — /revoke P0001"),
+        BotCommand("granted", "Granted users list"),
+    ]
+
+    try:
+        await app.bot.set_my_commands(
+            user_commands,
+            scope=BotCommandScopeDefault()
+        )
+        logger.info(f"✅ {len(user_commands)} user commands set")
+
+        if ADMIN_ID:
+            await app.bot.set_my_commands(
+                admin_commands,
+                scope=BotCommandScopeChat(chat_id=ADMIN_ID)
+            )
+            logger.info(f"✅ {len(admin_commands)} admin commands set for {ADMIN_ID}")
+    except Exception as e:
+        logger.error(f"set_my_commands failed: {e}")
+        
+
 # ---------------- MAIN ----------------
 def main():
     if not BOT_TOKEN:
@@ -1173,7 +1215,7 @@ def main():
     if not ADMIN_ID:
         logger.warning("⚠️ ADMIN_ID missing — payment approval nahi hoga!")
 
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(setup_commands).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("key", cmd_key))
