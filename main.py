@@ -65,6 +65,7 @@ GAME_TITLES = {
 
 PAK_DESCRIPTION = (
     "━━━━━━━━━━━━━━━━━━\n\n"
+    f"⏭️ <b>Key:</b> <code>SHADOW-FREE</code>\n\n"
     "👑 <b>ESP System</b> 🔽\n"
     "⭐ Item / Vehicle ESP\n"
     "⭐ Enemy Name + Health Bar\n"
