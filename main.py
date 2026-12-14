@@ -4,6 +4,7 @@ import logging
 import secrets
 import string
 import asyncio
+import time
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -96,7 +97,6 @@ PAK_DESCRIPTION = (
     "➡️ <i>Built for Smooth &amp; Safe Gameplay!</i>"
 )
 
-
 def get_pak_caption(game, prefix=""):
     title = GAME_TITLES.get(game, f"{game} OFFICIAL PUBLIC PAK V7")
     return f"{prefix}<b>{title}</b>\n{PAK_DESCRIPTION}"
@@ -144,7 +144,7 @@ payments = load_payments()
 user_context = {}
 
 
-# ---------------- USER STORAGE (Broadcast) ----------------
+# ---------------- USER STORAGE ----------------
 USERS_FILE = "users.json"
 
 def load_users():
@@ -164,6 +164,187 @@ def save_users():
         logger.error(f"save users: {e}")
 
 all_users = load_users()
+
+
+# ---------------- COUPON STORAGE ----------------
+COUPONS_FILE = "coupons.json"
+
+def load_coupons():
+    try:
+        if os.path.exists(COUPONS_FILE):
+            with open(COUPONS_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load coupons: {e}")
+    return {}
+
+def save_coupons():
+    try:
+        with open(COUPONS_FILE, "w") as f:
+            json.dump(coupons, f, indent=2)
+    except Exception as e:
+        logger.error(f"save coupons: {e}")
+
+coupons = load_coupons()  # { "SAVE20": {"discount": 20, "uses_left": 100, "created_by": 123} }
+
+
+# ---------------- REFERRAL STORAGE ----------------
+REFERRALS_FILE = "referrals.json"
+
+def load_referrals():
+    try:
+        if os.path.exists(REFERRALS_FILE):
+            with open(REFERRALS_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load referrals: {e}")
+    return {}
+
+def save_referrals():
+    try:
+        with open(REFERRALS_FILE, "w") as f:
+            json.dump(referrals, f, indent=2)
+    except Exception as e:
+        logger.error(f"save referrals: {e}")
+
+referrals = load_referrals()
+# { "user_id": {"code": "ABC123", "referred_users": [list], "discount_balance": 0} }
+
+def get_or_create_referral(user_id):
+    uid = str(user_id)
+    if uid not in referrals:
+        code = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(8))
+        referrals[uid] = {
+            "code": code,
+            "referred_users": [],
+            "discount_balance": 0,
+            "created_at": datetime.now().isoformat(),
+        }
+        save_referrals()
+    return referrals[uid]
+
+def find_referrer_by_code(code):
+    code = code.upper()
+    for uid, data in referrals.items():
+        if data["code"] == code:
+            return uid, data
+    return None, None
+
+
+# ---------------- TICKETS STORAGE ----------------
+TICKETS_FILE = "tickets.json"
+
+def load_tickets():
+    try:
+        if os.path.exists(TICKETS_FILE):
+            with open(TICKETS_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load tickets: {e}")
+    return {}
+
+def save_tickets():
+    try:
+        with open(TICKETS_FILE, "w") as f:
+            json.dump(tickets, f, indent=2)
+    except Exception as e:
+        logger.error(f"save tickets: {e}")
+
+tickets = load_tickets()
+
+def generate_ticket_id():
+    max_n = 0
+    for k in tickets.keys():
+        if k.startswith("T") and k[1:].isdigit():
+            max_n = max(max_n, int(k[1:]))
+    return f"T{max_n + 1:04d}"
+
+
+# ---------------- ACTIVITY LOG ----------------
+ACTIVITY_FILE = "activity.json"
+
+def load_activity():
+    try:
+        if os.path.exists(ACTIVITY_FILE):
+            with open(ACTIVITY_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load activity: {e}")
+    return []
+
+def save_activity():
+    try:
+        with open(ACTIVITY_FILE, "w") as f:
+            json.dump(activity_log, f, indent=2)
+    except Exception as e:
+        logger.error(f"save activity: {e}")
+
+activity_log = load_activity()  # list of {admin, action, details, time}
+
+def log_admin(admin_id, action, details=""):
+    activity_log.append({
+        "admin": admin_id,
+        "action": action,
+        "details": details,
+        "time": datetime.now().isoformat(),
+    })
+    # Keep only last 500 entries
+    if len(activity_log) > 500:
+        activity_log[:] = activity_log[-500:]
+    save_activity()
+
+
+# ---------------- BANS ----------------
+BANS_FILE = "bans.json"
+
+def load_bans():
+    try:
+        if os.path.exists(BANS_FILE):
+            with open(BANS_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load bans: {e}")
+    return {}
+
+def save_bans():
+    try:
+        with open(BANS_FILE, "w") as f:
+            json.dump(banned_users, f, indent=2)
+    except Exception as e:
+        logger.error(f"save bans: {e}")
+
+banned_users = load_bans()  # { "user_id": {"reason": ..., "banned_at": ...} }
+
+def is_banned(user_id):
+    return str(user_id) in banned_users
+
+
+# ---------------- RATE LIMITING ----------------
+user_rate = {}  # { user_id: {"count": 0, "reset": timestamp, "violations": 0} }
+
+def check_rate_limit(user_id, max_per_min=30):
+    """True = allowed, False = rate limited."""
+    now = time.time()
+    uid = str(user_id)
+    if uid not in user_rate:
+        user_rate[uid] = {"count": 0, "reset": now + 60, "violations": 0}
+    data = user_rate[uid]
+    if now > data["reset"]:
+        data["count"] = 0
+        data["reset"] = now + 60
+    data["count"] += 1
+    if data["count"] > max_per_min:
+        data["violations"] += 1
+        if data["violations"] >= 3:
+            # Auto-ban
+            banned_users[uid] = {
+                "reason": "Auto-banned: spam",
+                "banned_at": datetime.now().isoformat(),
+            }
+            save_bans()
+            logger.warning(f"Auto-banned {uid} for spam")
+        return False
+    return True
 
 
 # ---------------- ALERT VOICE STORAGE ----------------
@@ -187,13 +368,11 @@ def save_alert_voice():
 
 alert_voice = load_alert_voice()
 
-# Voice chance (0-100) — default 50%
 if "chance" not in alert_voice:
     alert_voice["chance"] = 50
     save_alert_voice()
 
 def should_send_voice():
-    """Random decide — voice bhejna hai ya nahi."""
     chance = alert_voice.get("chance", 50)
     if chance <= 0:
         return False
@@ -202,7 +381,6 @@ def should_send_voice():
     return secrets.randbelow(100) < chance
 
 def get_alert_voice_id():
-    """Current voice file_id — runtime override, ya .env fallback"""
     runtime = alert_voice.get("file_id")
     if runtime and not runtime.startswith("PLACEHOLDER"):
         return runtime
@@ -242,7 +420,6 @@ def save_subscriptions():
 
 subscriptions = load_subscriptions()
 
-
 def get_active_subscription(user_id):
     sub = subscriptions.get(str(user_id))
     if not sub:
@@ -258,16 +435,12 @@ def get_active_subscription(user_id):
         logger.error(f"subscription check error: {e}")
         return None
 
-
 def create_subscription(user_id, plan_key, plan_label, key_value=None):
     duration = PLAN_DURATIONS.get(plan_key, 0)
     if duration <= 0:
-        logger.warning(f"Unknown plan: {plan_key}")
         return None
-
     now = datetime.now()
     existing = subscriptions.get(str(user_id))
-
     if existing:
         try:
             old_expires = datetime.fromisoformat(existing["expires_at"])
@@ -275,9 +448,7 @@ def create_subscription(user_id, plan_key, plan_label, key_value=None):
                 now = old_expires
         except Exception:
             pass
-
     expires = now + timedelta(seconds=duration)
-
     subscriptions[str(user_id)] = {
         "plan_key": plan_key,
         "plan_label": plan_label,
@@ -287,9 +458,7 @@ def create_subscription(user_id, plan_key, plan_label, key_value=None):
         "duration_seconds": duration,
     }
     save_subscriptions()
-    logger.info(f"Subscription created: {user_id} → {plan_label} (expires {expires})")
     return subscriptions[str(user_id)]
-
 
 def format_time_remaining(expires_at_str):
     try:
@@ -317,7 +486,6 @@ def generate_payment_id():
             max_n = max(max_n, int(k[1:]))
     return f"P{max_n + 1:04d}"
 
-
 def generate_key(game, plan_key):
     plan_short = {
         "p_12h": "12H", "p_1d": "1D", "p_3d": "3D", "p_7d": "7D",
@@ -327,7 +495,6 @@ def generate_key(game, plan_key):
         "BGMI": "BGMI", "BGMI_AIR": "AIRA",
         "PUBG_GLOBAL": "PUBG", "BGMI_KR": "KR",
     }.get(game, "GAME")
-
     alphabet = string.ascii_uppercase + string.digits
     for _ in range(10):
         part1 = ''.join(secrets.choice(alphabet) for _ in range(4))
@@ -345,22 +512,17 @@ async def is_member(user_id, context):
         ("shadow",   SHADOW_CHAT_CHANNEL),
         ("feedback", FEEDBACK_CHANNEL),
     ]
-
     if not any(chat for _, chat in channels):
         return True
-
     for label, chat in channels:
         if not chat:
             continue
         try:
-            member = await context.bot.get_chat_member(
-                chat_id=chat, user_id=user_id
-            )
+            member = await context.bot.get_chat_member(chat_id=chat, user_id=user_id)
             ok = member.status in ('creator', 'administrator', 'member')
             if not ok and member.status == 'restricted' and getattr(member, 'is_member', False):
                 ok = True
             if not ok:
-                logger.info(f"User {user_id} not in {label}")
                 return False
         except Exception as e:
             logger.error(f"{label} check error: {e}")
@@ -399,7 +561,8 @@ def plans_menu(game):
             f"{plan['label']} — ₹{plan['amount']}",
             callback_data=f"plan:{game}:{key}"
         )])
-    kb.append([InlineKeyboardButton("🔙 Back to Games", callback_data="back_main")])
+    kb.append([InlineKeyboardButton("🎟 Coupon Apply", callback_data=f"coupon:{game}")])
+    kb.append([InlineKeyboardButton("🔙 Back", callback_data="back_main")])
     return InlineKeyboardMarkup(kb)
 
 def admin_action_menu(payment_id):
@@ -408,15 +571,19 @@ def admin_action_menu(payment_id):
         InlineKeyboardButton("❌ Reject",  callback_data=f"reject:{payment_id}"),
     ]])
 
+def more_menu():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("❓ FAQ", callback_data="faq:main")],
+        [InlineKeyboardButton("📞 Support", callback_data="support:start")],
+        [InlineKeyboardButton("🎁 Refer & Earn", callback_data="referral:me")],
+        [InlineKeyboardButton("ℹ️ About Bot", callback_data="about:me")],
+    ])
+
 
 # ---------------- SAFE EDIT HELPER ----------------
 async def safe_edit_or_send(query, text, reply_markup=None, parse_mode="HTML"):
     try:
-        await query.edit_message_text(
-            text,
-            parse_mode=parse_mode,
-            reply_markup=reply_markup,
-        )
+        await query.edit_message_text(text, parse_mode=parse_mode, reply_markup=reply_markup)
     except Exception as e:
         err = str(e).lower()
         if "no text" in err or "message can't be edited" in err or "message to edit" in err:
@@ -424,11 +591,7 @@ async def safe_edit_or_send(query, text, reply_markup=None, parse_mode="HTML"):
                 await query.message.delete()
             except Exception:
                 pass
-            await query.message.chat.send_message(
-                text,
-                parse_mode=parse_mode,
-                reply_markup=reply_markup,
-            )
+            await query.message.chat.send_message(text, parse_mode=parse_mode, reply_markup=reply_markup)
         else:
             raise
 
@@ -448,7 +611,13 @@ async def send_welcome(target, first_name, member_flag, context):
             f"━━━━━━━━━━━━━━━━━━\n"
             f"👇 <b>Apna game select karein:</b>"
         )
-        kb = game_menu()
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
+            [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
+            [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
+            [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")],
+            [InlineKeyboardButton("🎁 More Options", callback_data="more:menu")],
+        ])
     else:
         text = (
             f"<b>⚠️ RUKO, {first_name}!</b>\n"
@@ -465,16 +634,10 @@ async def send_welcome(target, first_name, member_flag, context):
 
     if WELCOME_PHOTO_FILE_ID and not WELCOME_PHOTO_FILE_ID.startswith("PLACEHOLDER"):
         try:
-            await target.reply_photo(
-                photo=WELCOME_PHOTO_FILE_ID,
-                caption=text,
-                parse_mode="HTML",
-                reply_markup=kb,
-            )
+            await target.reply_photo(photo=WELCOME_PHOTO_FILE_ID, caption=text, parse_mode="HTML", reply_markup=kb)
             return
         except Exception as e:
             logger.error(f"welcome photo failed: {e}")
-
     await target.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
@@ -485,19 +648,12 @@ async def show_qr(chat_id, context):
         text += f"UPI ID: <code>{UPI_ID}</code>\n\n"
     text += "📸 QR scan karke payment karein\n"
     text += "Phir <b>screenshot bhejein</b> yahan 👇"
-
     if QR_CODE_FILE_ID and not QR_CODE_FILE_ID.startswith("PLACEHOLDER"):
         try:
-            await context.bot.send_photo(
-                chat_id=chat_id,
-                photo=QR_CODE_FILE_ID,
-                caption=text,
-                parse_mode="HTML",
-            )
+            await context.bot.send_photo(chat_id=chat_id, photo=QR_CODE_FILE_ID, caption=text, parse_mode="HTML")
             return
         except Exception as e:
             logger.error(f"QR send failed: {e}")
-
     await context.bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML")
 
 
@@ -506,14 +662,71 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     logger.error(f"Exception while handling update: {context.error}", exc_info=context.error)
 
 
+# ---------------- REMINDER JOB ----------------
+async def reminder_job(context: ContextTypes.DEFAULT_TYPE):
+    """Har 30 min mein check karo — expiring subscriptions."""
+    now = datetime.now()
+    for uid, sub in list(subscriptions.items()):
+        try:
+            expires = datetime.fromisoformat(sub["expires_at"])
+            delta = (expires - now).total_seconds()
+            # 30 min to 60 min remaining → notify
+            if 1800 <= delta <= 3600 and not sub.get("reminded"):
+                sub["reminded"] = True
+                save_subscriptions()
+                try:
+                    await context.bot.send_message(
+                        chat_id=int(uid),
+                        text=(
+                            f"⏰ <b>Subscription Expiry Reminder</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━\n\n"
+                            f"📅 Plan: <b>{sub['plan_label']}</b>\n"
+                            f"⏳ Expires in: <b>1 hour</b>\n\n"
+                            f"🔄 Renew karna hai? Plans menu kholo:\n"
+                            f"/start → game → 💎 Paid"
+                        ),
+                        parse_mode="HTML",
+                    )
+                except Exception as e:
+                    logger.warning(f"Reminder to {uid} failed: {e}")
+        except Exception:
+            pass
+
+
 # ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
 
+    if is_banned(user_id):
+        await update.message.reply_text("🚫 Aapko ban kiya gaya hai.\nAdmin se contact karein.")
+        return
+
     if user_id not in all_users:
         all_users.add(user_id)
         save_users()
-        logger.info(f"New user registered: {user_id} (total: {len(all_users)})")
+
+    get_or_create_referral(user_id)
+
+    # Referral code from /start command?
+    args = context.args
+    if args:
+        ref_code = args[0]
+        ref_uid, ref_data = find_referrer_by_code(ref_code)
+        if ref_uid and ref_uid != str(user_id):
+            uid_str = str(user_id)
+            # Add user to referrer's list if not already
+            if uid_str not in ref_data["referred_users"]:
+                ref_data["referred_users"].append(uid_str)
+                ref_data["discount_balance"] = ref_data.get("discount_balance", 0) + 10
+                save_referrals()
+                try:
+                    await context.bot.send_message(
+                        chat_id=int(ref_uid),
+                        text=f"🎁 <b>New Referral!</b>\n\n@{update.effective_user.username or user_id} ne aapka code use kiya!\n🎉 +10% discount added to your balance!",
+                        parse_mode="HTML",
+                    )
+                except Exception:
+                    pass
 
     user_context.pop(user_id, None)
     first_name = update.effective_user.first_name or "Dost"
@@ -527,18 +740,27 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = query.from_user.id
     data = query.data
 
+    # Rate limit check
+    if not check_rate_limit(user_id):
+        await query.answer("⚠️ Too fast! Wait a moment.", show_alert=True)
+        return
+
+    if is_banned(user_id):
+        await query.answer("🚫 You are banned", show_alert=True)
+        return
+
+    # Admin approve/reject
     if data.startswith(("approve:", "reject:")):
         await handle_admin_action(query, context, user_id, data)
         return
 
-    if data.startswith(("game:", "free:", "paid:", "plan:")):
+    # Membership gate
+    if data.startswith(("game:", "free:", "paid:", "plan:", "coupon:")):
         if not await is_member(user_id, context):
-            await query.answer(
-                "⚠️ Pehle saare channels join karein! /start bhejein.",
-                show_alert=True,
-            )
+            await query.answer("⚠️ Pehle saare channels join karein! /start bhejein.", show_alert=True)
             return
 
+    # VERIFY
     if data == "verify_join":
         if await is_member(user_id, context):
             await query.answer("✅ Verified!")
@@ -549,16 +771,96 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 pass
             await send_welcome(query.message, first_name, True, context)
         else:
-            await query.answer(
-                "❌ Aapne saare channels join nahi kiye!\n\n"
-                "1. Main Channel\n"
-                "2. Shadow Free Chat\n"
-                "3. Feedback Channel\n\n"
-                "Sab join karo, phir Verify dabao.",
-                show_alert=True,
-            )
+            await query.answer("❌ Aapne saare channels join nahi kiye!\n\n1. Main Channel\n2. Shadow Free Chat\n3. Feedback Channel\n\nSab join karo, phir Verify dabao.", show_alert=True)
         return
 
+    # MORE MENU
+    if data == "more:menu":
+        await query.answer()
+        await safe_edit_or_send(
+            query,
+            "🎁 <b>More Options</b>\n\nChoose an option:",
+            reply_markup=more_menu(),
+        )
+        return
+
+    # FAQ
+    if data == "faq:main":
+        await query.answer()
+        kb = [
+            [InlineKeyboardButton("❓ How to use?", callback_data="faq:1")],
+            [InlineKeyboardButton("💰 How to pay?", callback_data="faq:2")],
+            [InlineKeyboardButton("🔑 How to get key?", callback_data="faq:3")],
+            [InlineKeyboardButton("⏰ Subscription?", callback_data="faq:4")],
+            [InlineKeyboardButton("🔙 Back", callback_data="more:menu")],
+        ]
+        await safe_edit_or_send(query, "📖 <b>FAQ</b>\n\nChoose a question:", reply_markup=InlineKeyboardMarkup(kb))
+        return
+
+    if data.startswith("faq:"):
+        await query.answer()
+        faq_id = data.split(":")[1]
+        faqs = {
+            "1": ("❓ How to use?", "1. /start bhejo\n2. 3 channels join karo\n3. Verify dabao\n4. Game select karo\n5. Free ya Paid choose karo\n6. File + Video + Key milega"),
+            "2": ("💰 How to pay?", "1. Game select karo\n2. 💎 Paid Server choose karo\n3. Plan select karo\n4. QR scan karke pay karo\n5. Screenshot admin ko bhejo\n6. Admin approve karega → access mil jayega"),
+            "3": ("🔑 How to get key?", "Payment approve hone pe key auto-generate hoti hai. /mykey command se apni keys dekh sakte ho. Key save kar lo!"),
+            "4": ("⏰ Subscription?", "Ek baar payment = sabhi games access. Plan ki validity tak sab paid files download kar sakte ho. Expiry pe reminder aayega."),
+        }
+        if faq_id in faqs:
+            title, answer = faqs[faq_id]
+            kb = [[InlineKeyboardButton("🔙 Back to FAQ", callback_data="faq:main")]]
+            await safe_edit_or_send(query, f"<b>{title}</b>\n\n{answer}", reply_markup=InlineKeyboardMarkup(kb))
+        return
+
+    # SUPPORT
+    if data == "support:start":
+        await query.answer()
+        user_context[user_id] = {"action": "support"}
+        await safe_edit_or_send(
+            query,
+            "📞 <b>Support Ticket</b>\n\nApni problem likh ke bhejein. Admin reply karega.\n\nExample:\n<code>Mera payment approve nahi hua P0001</code>",
+        )
+        return
+
+    # REFERRAL
+    if data == "referral:me":
+        await query.answer()
+        ref = get_or_create_referral(user_id)
+        bot_username = (await context.bot.get_me()).username
+        link = f"https://t.me/{bot_username}?start={ref['code']}"
+        await safe_edit_or_send(
+            query,
+            f"🎁 <b>Refer & Earn</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+            f"🔗 <b>Your Link:</b>\n<code>{link}</code>\n\n"
+            f"🎟 <b>Your Code:</b> <code>{ref['code']}</code>\n"
+            f"👥 <b>Referred:</b> {len(ref['referred_users'])} users\n"
+            f"💰 <b>Discount Balance:</b> {ref.get('discount_balance', 0)}%\n\n"
+            f"💡 Har referral pe <b>+10% discount</b> milega!",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
+        )
+        return
+
+    # ABOUT
+    if data == "about:me":
+        await query.answer()
+        await safe_edit_or_send(
+            query,
+            f"ℹ️ <b>About Bot</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n\n"
+            f"🤖 <b>VIP CORE Bot</b>\n"
+            f"📦 Premium Files (BGMI, PUBG, etc.)\n"
+            f"🎬 Step-by-Step Tutorials\n"
+            f"🔑 Auto Key Delivery\n"
+            f"⚡ Fast Support\n\n"
+            f"📞 <b>Contact:</b>\n"
+            f"@{ADMIN_USERNAME or 'admin'}\n\n"
+            f"⚙️ <b>Build By SecureX Rebrand Automation</b>",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
+        )
+        return
+
+    # GAME SELECTED
     if data.startswith("game:"):
         await query.answer()
         game = data.split(":")[1]
@@ -569,167 +871,128 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    # FREE
     if data.startswith("free:"):
         await query.answer("⏳ File bhej raha hai...")
         game = data.split(":")[1]
         file_id = FREE_FILES.get(game)
-
         if not file_id or file_id.startswith("PLACEHOLDER"):
-            await safe_edit_or_send(
-                query,
-                f"❌ <b>{game}</b> ki FREE file abhi available nahi hai.",
-            )
+            await safe_edit_or_send(query, f"❌ <b>{game}</b> ki FREE file abhi available nahi hai.")
             return
-
         try:
             vid = VIDEOS.get(game)
             if vid and not vid.startswith("PLACEHOLDER"):
                 try:
-                    await context.bot.send_video(
-                        chat_id=user_id, video=vid,
-                        caption=f"🎬 <b>{game}</b> — Tutorial",
-                        parse_mode="HTML",
-                    )
+                    await context.bot.send_video(chat_id=user_id, video=vid, caption=f"🎬 <b>{game}</b> — Tutorial", parse_mode="HTML")
                 except Exception as e:
                     logger.warning(f"video fail: {e}")
-
-            await context.bot.send_document(
-                chat_id=user_id, document=file_id,
-                caption=get_pak_caption(game),
-                parse_mode="HTML",
-            )
-
+            await context.bot.send_document(chat_id=user_id, document=file_id, caption=get_pak_caption(game), parse_mode="HTML")
             await safe_edit_or_send(
                 query,
                 f"✅ Free file sent for <b>{game}</b>.",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("🔙 Back", callback_data="back_main")
-                ]]),
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back_main")]]),
             )
-
             if ADMIN_USERNAME:
                 await context.bot.send_message(
                     chat_id=user_id,
                     text="🔑 <b>Key lene ke liye Admin ko DM karein:</b>",
                     parse_mode="HTML",
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton(
-                            "🔑 Get Key",
-                            url=f"https://t.me/{ADMIN_USERNAME}",
-                        )
-                    ]]),
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔑 Get Key", url=f"https://t.me/{ADMIN_USERNAME}")]]),
                 )
         except Exception as e:
             logger.error(f"free send failed: {e}")
-            await safe_edit_or_send(
-                query,
-                f"❌ Error: <code>{str(e)[:150]}</code>",
-            )
+            await safe_edit_or_send(query, f"❌ Error: <code>{str(e)[:150]}</code>")
         return
 
+    # PAID
     if data.startswith("paid:"):
         await query.answer()
         game = data.split(":")[1]
-
         if not PAID_FILES.get(game) or PAID_FILES.get(game).startswith("PLACEHOLDER"):
-            await safe_edit_or_send(
-                query,
-                f"💎 <b>{game}</b> VIP abhi available nahi hai.\nAdmin se contact karein.",
-            )
+            await safe_edit_or_send(query, f"💎 <b>{game}</b> VIP abhi available nahi hai.")
             return
 
         sub = get_active_subscription(user_id)
         if sub:
             time_left = format_time_remaining(sub["expires_at"])
             await query.answer(f"✅ Access valid! {time_left} remaining", show_alert=False)
-
             try:
                 vid = VIDEOS.get(game)
                 if vid and not vid.startswith("PLACEHOLDER"):
                     try:
-                        await context.bot.send_video(
-                            chat_id=user_id, video=vid,
-                            caption=f"🎬 <b>{game}</b> — Steps Video",
-                            parse_mode="HTML",
-                        )
+                        await context.bot.send_video(chat_id=user_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
                     except Exception as e:
                         logger.warning(f"sub video fail: {e}")
-
-                vip_prefix = (
-                    f"<b>💎 VIP ACCESS — {sub['plan_label']}</b>\n"
-                    f"⏳ Valid for: <b>{time_left}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n\n"
-                )
-                await context.bot.send_document(
-                    chat_id=user_id,
-                    document=PAID_FILES[game],
-                    caption=get_pak_caption(game, prefix=vip_prefix),
-                    parse_mode="HTML",
-                )
-
+                vip_prefix = f"<b>💎 VIP ACCESS — {sub['plan_label']}</b>\n⏳ Valid for: <b>{time_left}</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+                await context.bot.send_document(chat_id=user_id, document=PAID_FILES[game], caption=get_pak_caption(game, prefix=vip_prefix), parse_mode="HTML")
                 sub_key = sub.get("key")
                 if sub_key:
-                    await context.bot.send_message(
-                        chat_id=user_id,
-                        text=(
-                            f"🔑 <b>Your Key:</b> <code>{sub_key}</code>\n"
-                            f"⏳ Valid for: <b>{time_left}</b>"
-                        ),
-                        parse_mode="HTML",
-                    )
-
+                    await context.bot.send_message(chat_id=user_id, text=f"🔑 <b>Your Key:</b> <code>{sub_key}</code>\n⏳ Valid for: <b>{time_left}</b>", parse_mode="HTML")
                 await safe_edit_or_send(
                     query,
-                    f"✅ <b>VIP File Sent</b>\n\n"
-                    f"🎮 <b>{game}</b>\n"
-                    f"📅 {sub['plan_label']}\n"
-                    f"⏳ Remaining: <b>{time_left}</b>",
-                    reply_markup=InlineKeyboardMarkup([[
-                        InlineKeyboardButton("🔙 Back", callback_data="back_main")
-                    ]]),
+                    f"✅ <b>VIP File Sent</b>\n\n🎮 <b>{game}</b>\n📅 {sub['plan_label']}\n⏳ Remaining: <b>{time_left}</b>",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="back_main")]]),
                 )
             except Exception as e:
                 logger.error(f"sub delivery error: {e}")
-                await safe_edit_or_send(
-                    query,
-                    f"❌ Error: <code>{str(e)[:150]}</code>",
-                )
+                await safe_edit_or_send(query, f"❌ Error: <code>{str(e)[:150]}</code>")
             return
 
         await safe_edit_or_send(
             query,
-            f"💎 <b>Paid Server for {game}</b>\n\n"
-            f"📅 Apna plan select karein:",
+            f"💎 <b>Paid Server for {game}</b>\n\n📅 Apna plan select karein:",
             reply_markup=plans_menu(game),
         )
         return
 
+    # COUPON APPLY
+    if data.startswith("coupon:"):
+        await query.answer()
+        game = data.split(":")[1]
+        user_context[user_id] = {"action": "coupon_apply", "game": game}
+        await safe_edit_or_send(
+            query,
+            f"🎟 <b>Coupon Apply</b>\n\n"
+            f"Game: <b>{game}</b>\n\n"
+            f"Coupon code type karo:\n"
+            f"Example: <code>SAVE20</code>",
+        )
+        return
+
+    # PLAN SELECTED
     if data.startswith("plan:"):
         _, game, plan_key = data.split(":")
         plan = PAYMENT_PLANS.get(plan_key)
         if not plan:
             await query.answer("Invalid plan", show_alert=True)
             return
-
         user_context[user_id] = {"game": game, "plan_key": plan_key}
+
+        # Check referral discount
+        ref = referrals.get(str(user_id), {})
+        discount = ref.get("discount_balance", 0)
+        price = plan["amount"]
+        if discount > 0:
+            final_price = max(1, int(price * (100 - discount) / 100))
+            price_text = f"₹{final_price} <s>(₹{price})</s> 🎁 {discount}% off"
+        else:
+            final_price = price
+            price_text = f"₹{price}"
 
         await query.answer()
         await safe_edit_or_send(
             query,
-            f"💳 <b>{plan['label']}</b> — ₹{plan['amount']}\n"
+            f"💳 <b>{plan['label']}</b> — {price_text}\n"
             f"🎮 Game: <b>{game}</b>\n\n"
             f"👇 Payment karein, phir screenshot bhejein:",
         )
         await show_qr(user_id, context)
         return
 
+    # BACK
     if data == "back_main":
         await query.answer()
-        await safe_edit_or_send(
-            query,
-            "Select a game:",
-            reply_markup=game_menu(),
-        )
+        await safe_edit_or_send(query, "Select a game:", reply_markup=game_menu())
         return
 
 
@@ -758,8 +1021,8 @@ async def handle_admin_action(query, context, user_id, data):
         payment["key"] = auto_key
         payment["key_sent"] = True
         save_payments()
-
         create_subscription(buyer_id, payment["plan_key"], plan["label"], key_value=auto_key)
+        log_admin(user_id, "APPROVE", f"{payment_id} → {buyer_id}")
 
         await query.answer("✅ Approved!")
         try:
@@ -782,11 +1045,7 @@ async def handle_admin_action(query, context, user_id, data):
         vid = VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
-                await context.bot.send_video(
-                    chat_id=buyer_id, video=vid,
-                    caption=f"🎬 <b>{game}</b> — Steps Video",
-                    parse_mode="HTML",
-                )
+                await context.bot.send_video(chat_id=buyer_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
                 delivered.append("video")
             except Exception as e:
                 logger.error(f"video delivery: {e}")
@@ -794,18 +1053,8 @@ async def handle_admin_action(query, context, user_id, data):
         file_id = PAID_FILES.get(game)
         if file_id and not file_id.startswith("PLACEHOLDER"):
             try:
-                vip_prefix = (
-                    f"<b>💎 VIP CORE — {plan['label']}</b>\n"
-                    f"🆔 <code>{payment_id}</code>\n"
-                    f"⏳ Valid for: <b>{time_left}</b>\n"
-                    f"━━━━━━━━━━━━━━━━━━\n\n"
-                )
-                await context.bot.send_document(
-                    chat_id=buyer_id,
-                    document=file_id,
-                    caption=get_pak_caption(game, prefix=vip_prefix),
-                    parse_mode="HTML",
-                )
+                vip_prefix = f"<b>💎 VIP CORE — {plan['label']}</b>\n🆔 <code>{payment_id}</code>\n⏳ Valid for: <b>{time_left}</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+                await context.bot.send_document(chat_id=buyer_id, document=file_id, caption=get_pak_caption(game, prefix=vip_prefix), parse_mode="HTML")
                 delivered.append("file")
             except Exception as e:
                 logger.error(f"file delivery: {e}")
@@ -821,8 +1070,7 @@ async def handle_admin_action(query, context, user_id, data):
                     f"📅 {plan['label']}\n"
                     f"💰 ₹{plan['amount']}\n"
                     f"⏳ Valid for: <b>{time_left}</b>\n\n"
-                    f"🔐 <b>Your Key:</b>\n"
-                    f"<code>{auto_key}</code>\n\n"
+                    f"🔐 <b>Your Key:</b>\n<code>{auto_key}</code>\n\n"
                     f"✨ Ab aap <b>sabhi games</b> ke paid files access kar sakte hain!\n"
                     f"📌 Key save kar lo!",
                 ),
@@ -832,32 +1080,24 @@ async def handle_admin_action(query, context, user_id, data):
         except Exception as e:
             logger.error(f"key delivery: {e}")
 
-        await query.message.reply_text(
-            f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}",
-        )
+        await query.message.reply_text(f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}")
 
     else:
         payment["status"] = "rejected"
         save_payments()
+        log_admin(user_id, "REJECT", payment_id)
 
         await query.answer("❌ Rejected")
         try:
             await query.edit_message_reply_markup(reply_markup=None)
         except Exception:
             pass
-        await query.message.reply_text(
-            f"❌ Payment <code>{payment_id}</code> rejected",
-            parse_mode="HTML",
-        )
+        await query.message.reply_text(f"❌ Payment <code>{payment_id}</code> rejected", parse_mode="HTML")
 
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
-                text=(
-                    f"❌ <b>Payment Rejected</b>\n\n"
-                    f"🆔 <code>{payment_id}</code>\n"
-                    f"Screenshot verify nahi hui. Admin se contact karein."
-                ),
+                text=f"❌ <b>Payment Rejected</b>\n\n🆔 <code>{payment_id}</code>\nScreenshot verify nahi hui. Admin se contact karein.",
                 parse_mode="HTML",
             )
         except Exception as e:
@@ -869,15 +1109,31 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user = update.effective_user
 
+    # Coupon apply text?
+    if user_id in user_context and user_context[user_id].get("action") == "coupon_apply":
+        return  # Text handler will handle
+
     if user_id not in user_context:
         return
 
     ctx = user_context.pop(user_id)
+    if "game" not in ctx or "plan_key" not in ctx:
+        return
+
     game     = ctx["game"]
     plan_key = ctx["plan_key"]
     plan     = PAYMENT_PLANS.get(plan_key)
     if not plan:
         return
+
+    # Apply referral discount if any
+    ref = referrals.get(str(user_id), {})
+    discount = ref.get("discount_balance", 0)
+    final_amount = plan["amount"]
+    if discount > 0:
+        final_amount = max(1, int(plan["amount"] * (100 - discount) / 100))
+        ref["discount_balance"] = 0
+        save_referrals()
 
     payment_id = generate_payment_id()
     payments[payment_id] = {
@@ -886,7 +1142,9 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "game": game,
         "plan_key": plan_key,
         "plan_label": plan["label"],
-        "amount": plan["amount"],
+        "amount": final_amount,
+        "original_amount": plan["amount"],
+        "discount_applied": discount,
         "status": "pending",
         "key": None,
         "key_sent": False,
@@ -896,15 +1154,11 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if ADMIN_ID:
         try:
-            await context.bot.forward_message(
-                chat_id=ADMIN_ID,
-                from_chat_id=user_id,
-                message_id=update.message.message_id,
-            )
+            await context.bot.forward_message(chat_id=ADMIN_ID, from_chat_id=user_id, message_id=update.message.message_id)
         except Exception as e:
             logger.error(f"forward screenshot: {e}")
-
         try:
+            discount_text = f"🎁 Discount: {discount}% off\n" if discount > 0 else ""
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
                 text=(
@@ -913,7 +1167,8 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"👤 @{user.username or 'N/A'} (<code>{user_id}</code>)\n"
                     f"🎮 {game}\n"
                     f"📅 {plan['label']}\n"
-                    f"💰 ₹{plan['amount']}\n\n"
+                    f"💰 ₹{final_amount} {f'(was ₹{plan[\"amount\"]})' if discount > 0 else ''}\n"
+                    f"{discount_text}\n"
                     f"⬆️ Screenshot verify karo:"
                 ),
                 parse_mode="HTML",
@@ -926,11 +1181,86 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"✅ <b>Screenshot received!</b>\n\n"
         f"🆔 Payment ID: <code>{payment_id}</code>\n"
         f"🎮 {game} — {plan['label']}\n"
-        f"💰 ₹{plan['amount']}\n\n"
+        f"💰 ₹{final_amount}\n\n"
         f"⏳ Admin verify karega. Approve hone pe file + video + key milega.\n"
         f"✨ Ek baar payment = <b>sabhi games</b> access!",
         parse_mode="HTML",
     )
+
+
+# ---------------- TEXT HANDLER (Coupon + Support) ----------------
+async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if user_id not in user_context:
+        return
+    action = user_context[user_id].get("action")
+
+    # COUPON APPLY
+    if action == "coupon_apply":
+        code = update.message.text.strip().upper()
+        game = user_context[user_id].get("game")
+        coupon = coupons.get(code)
+
+        if not coupon:
+            await update.message.reply_text("❌ Invalid coupon code. Try again ya /start bhejo.")
+            return
+        if coupon["uses_left"] <= 0:
+            await update.message.reply_text("❌ Coupon expired (no uses left).")
+            return
+
+        # Apply discount
+        discount = coupon["discount"]
+        user_context[user_id] = {"action": "coupon_applied", "game": game, "coupon": code, "discount": discount}
+        await update.message.reply_text(
+            f"✅ <b>Coupon Applied!</b>\n\n"
+            f"🎟 Code: <code>{code}</code>\n"
+            f"💰 Discount: <b>{discount}%</b>\n\n"
+            f"Ab plan select karo:\n<code>/start</code> → game → 💎 Paid",
+            parse_mode="HTML",
+        )
+        user_context.pop(user_id, None)
+        return
+
+    # SUPPORT TICKET
+    if action == "support":
+        msg = update.message.text.strip()
+        if len(msg) < 10:
+            await update.message.reply_text("❌ Message too short (min 10 chars).")
+            return
+        ticket_id = generate_ticket_id()
+        tickets[ticket_id] = {
+            "user_id": user_id,
+            "username": update.effective_user.username or str(user_id),
+            "message": msg,
+            "status": "open",
+            "created_at": datetime.now().isoformat(),
+        }
+        save_tickets()
+        user_context.pop(user_id, None)
+
+        await update.message.reply_text(
+            f"✅ <b>Ticket Created!</b>\n\n"
+            f"🆔 <code>{ticket_id}</code>\n"
+            f"⏳ Admin jaldi reply karega.",
+            parse_mode="HTML",
+        )
+
+        if ADMIN_ID:
+            try:
+                await context.bot.send_message(
+                    chat_id=ADMIN_ID,
+                    text=(
+                        f"📞 <b>New Support Ticket</b>\n\n"
+                        f"🆔 <code>{ticket_id}</code>\n"
+                        f"👤 @{update.effective_user.username or 'N/A'} (<code>{user_id}</code>)\n\n"
+                        f"💬 <b>Message:</b>\n{msg}\n\n"
+                        f"Reply: <code>/reply {ticket_id} &lt;message&gt;</code>"
+                    ),
+                    parse_mode="HTML",
+                )
+            except Exception as e:
+                logger.error(f"ticket notify: {e}")
+        return
 
 
 # ---------------- ADMIN COMMANDS ----------------
@@ -938,17 +1268,12 @@ async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     parts = update.message.text.split(None, 2)
     if len(parts) < 3:
-        await update.message.reply_text(
-            "Usage: <code>/key P0001 ABCD-1234</code>", parse_mode="HTML"
-        )
+        await update.message.reply_text("Usage: <code>/key P0001 ABCD-1234</code>", parse_mode="HTML")
         return
-
     payment_id = parts[1].strip()
     key_value  = parts[2].strip()
-
     payment = payments.get(payment_id)
     if not payment:
         await update.message.reply_text(f"❌ {payment_id} not found")
@@ -959,22 +1284,16 @@ async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if payment.get("key_sent"):
         await update.message.reply_text("⚠️ Key already sent (auto)")
         return
-
     try:
         await context.bot.send_message(
             chat_id=payment["user_id"],
-            text=(
-                f"🔑 <b>Your Key</b>\n\n"
-                f"🆔 <code>{payment_id}</code>\n"
-                f"🎮 {payment['game']}\n"
-                f"📅 {payment['plan_label']}\n\n"
-                f"🔐 <code>{key_value}</code>"
-            ),
+            text=f"🔑 <b>Your Key</b>\n\n🆔 <code>{payment_id}</code>\n🎮 {payment['game']}\n📅 {payment['plan_label']}\n\n🔐 <code>{key_value}</code>",
             parse_mode="HTML",
         )
         payment["key"] = key_value
         payment["key_sent"] = True
         save_payments()
+        log_admin(user_id, "KEY", f"{payment_id}")
         await update.message.reply_text(f"✅ Key sent for {payment_id}")
     except Exception as e:
         await update.message.reply_text(f"❌ {e}")
@@ -984,25 +1303,19 @@ async def cmd_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     pending = [(pid, p) for pid, p in payments.items() if p["status"] == "pending"]
     if not pending:
         await update.message.reply_text("✅ No pending payments")
         return
-
     text = "⏳ <b>Pending Payments:</b>\n\n"
     for pid, p in pending:
-        text += (
-            f"<code>{pid}</code> — @{p['username']}\n"
-            f"  {p['game']} / {p['plan_label']} / ₹{p['amount']}\n\n"
-        )
+        text += f"<code>{pid}</code> — @{p['username']}\n  {p['game']} / {p['plan_label']} / ₹{p['amount']}\n\n"
     await update.message.reply_text(text, parse_mode="HTML")
 
 
 async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     text = ""
-
     sub = get_active_subscription(user_id)
     if sub:
         time_left = format_time_remaining(sub["expires_at"])
@@ -1013,133 +1326,74 @@ async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"⏳ Remaining: <b>{time_left}</b>\n"
             f"🔐 Key: <code>{sub.get('key', 'N/A')}</code>\n\n"
         )
-
-    user_payments = [
-        (pid, p) for pid, p in payments.items()
-        if p["user_id"] == user_id and p["status"] == "approved"
-    ]
-
+    user_payments = [(pid, p) for pid, p in payments.items() if p["user_id"] == user_id and p["status"] == "approved"]
     if not user_payments and not sub:
         await update.message.reply_text("❌ Aapki koi approved payment nahi hai.")
         return
-
     if user_payments:
         text += "🔑 <b>Your Payments:</b>\n\n"
         for pid, p in user_payments:
-            text += (
-                f"🆔 <code>{pid}</code> — {p['game']}\n"
-                f"📅 {p['plan_label']}\n"
-                f"🔐 <code>{p.get('key', 'N/A')}</code>\n\n"
-            )
-
+            text += f"🆔 <code>{pid}</code> — {p['game']}\n📅 {p['plan_label']}\n🔐 <code>{p.get('key', 'N/A')}</code>\n\n"
     await update.message.reply_text(text, parse_mode="HTML")
 
 
-# ---------------- /alert (Broadcast) ----------------
+# ---------------- /alert ----------------
 async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin alert mail sab users ko bheje — voice + text with random chance."""
     user_id = update.effective_user.id
-
     if ADMIN_ID and user_id != ADMIN_ID:
         await update.message.reply_text("❌ Yeh command sirf admin ke liye hai.")
         return
-
     text = update.message.text
     parts = text.split(None, 1)
-
     if len(parts) < 2 or not parts[1].strip():
         voice_id = get_alert_voice_id()
         voice_status = "✅ Set" if voice_id else "❌ Not set"
         chance = alert_voice.get("chance", 50)
         await update.message.reply_text(
-            f"📢 <b>Alert Mail Bhejo</b>\n\n"
-            f"Usage:\n"
-            f"<code>/alert &lt;your message&gt;</code>\n\n"
-            f"🎤 <b>Voice:</b> {voice_status}\n"
-            f"🎲 <b>Voice chance:</b> {chance}%\n\n"
-            f"• Voice set: voice note bhejo caption <code>/savealertvoice</code>\n"
-            f"• Voice remove: <code>/removealertvoice</code>\n"
-            f"• Chance set: <code>/voicechance &lt;0-100&gt;</code>\n\n"
-            f"Example:\n"
-            f"<code>/alert Server maintenance 10 PM se 11 PM tak!</code>",
+            f"📢 <b>Alert Mail Bhejo</b>\n\nUsage:\n<code>/alert &lt;message&gt;</code>\n\n"
+            f"🎤 <b>Voice:</b> {voice_status}\n🎲 <b>Chance:</b> {chance}%\n\n"
+            f"• Voice set: <code>/savealertvoice</code>\n• Remove: <code>/removealertvoice</code>\n"
+            f"• Chance: <code>/voicechance &lt;0-100&gt;</code>",
             parse_mode="HTML"
         )
         return
-
     alert_msg = parts[1].strip()
-
     if not all_users:
-        await update.message.reply_text(
-            "❌ Koi user registered nahi hai abhi tak.\n"
-            "Jab log /start karenge tabhi list mein aayenge."
-        )
+        await update.message.reply_text("❌ Koi user registered nahi hai.")
         return
-
     voice_id = get_alert_voice_id()
     chance = alert_voice.get("chance", 50)
-
-    # 🎲 Random decision
     if voice_id and should_send_voice():
         has_voice = True
         delivery_mode = f"🎤 Voice + 📝 Text ({chance}% chance)"
     else:
         has_voice = False
-        if voice_id:
-            delivery_mode = f"📝 Text only (voice rolled out — {chance}% chance)"
-        else:
-            delivery_mode = "📝 Text only (voice not set)"
-
+        delivery_mode = f"📝 Text only" + (f" (voice rolled out — {chance}% chance)" if voice_id else "")
     confirm = await update.message.reply_text(
-        f"📤 <b>Sending alert to {len(all_users)} users...</b>\n"
-        f"Mode: {delivery_mode}\n\n"
-        f"⏳ Please wait, yeh thoda time lega.",
+        f"📤 <b>Sending alert to {len(all_users)} users...</b>\nMode: {delivery_mode}\n\n⏳ Please wait...",
         parse_mode="HTML"
     )
-
     timestamp = datetime.now().strftime("%d %b %Y, %I:%M %p")
     full_text = (
-        f"🚨 <b>ALERT MAIL</b> 🚨\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"{alert_msg}\n\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"📢 <b>VIP CORE Official</b>\n"
-        f"🕐 {timestamp}"
+        f"🚨 <b>ALERT MAIL</b> 🚨\n━━━━━━━━━━━━━━━━━━\n\n{alert_msg}\n\n"
+        f"━━━━━━━━━━━━━━━━━━\n📢 <b>VIP CORE Official</b>\n🕐 {timestamp}"
     )
-    voice_short_caption = f"🚨 ALERT MAIL — 🕐 {timestamp}"
-
+    voice_short = f"🚨 ALERT MAIL — 🕐 {timestamp}"
     success = 0
     failed = 0
     blocked = []
-
     for uid in list(all_users):
         try:
             if has_voice and len(full_text) <= 1024:
-                await context.bot.send_voice(
-                    chat_id=uid,
-                    voice=voice_id,
-                    caption=full_text,
-                    parse_mode="HTML",
-                )
+                await context.bot.send_voice(chat_id=uid, voice=voice_id, caption=full_text, parse_mode="HTML")
             elif has_voice:
                 try:
-                    await context.bot.send_voice(
-                        chat_id=uid,
-                        voice=voice_id,
-                        caption=voice_short_caption,
-                    )
+                    await context.bot.send_voice(chat_id=uid, voice=voice_id, caption=voice_short)
                 except Exception as ve:
-                    logger.warning(f"Voice failed for {uid}: {ve}")
-                await context.bot.send_message(
-                    chat_id=uid,
-                    text=full_text,
-                    parse_mode="HTML",
-                )
+                    logger.warning(f"Voice failed: {ve}")
+                await context.bot.send_message(chat_id=uid, text=full_text, parse_mode="HTML")
             else:
-                await context.bot.send_message(
-                    chat_id=uid,
-                    text=full_text,
-                    parse_mode="HTML",
-                )
+                await context.bot.send_message(chat_id=uid, text=full_text, parse_mode="HTML")
             success += 1
         except Exception as e:
             err = str(e).lower()
@@ -1147,23 +1401,15 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 blocked.append(uid)
                 all_users.discard(uid)
             failed += 1
-            logger.warning(f"Alert failed for {uid}: {e}")
-
         delay = 2 if has_voice else 1
         if success % 30 == 0 and success > 0:
             await asyncio.sleep(delay)
-
     if blocked:
         save_users()
-
     await confirm.edit_text(
-        f"✅ <b>Alert Mail Sent!</b>\n\n"
-        f"📤 Success: <b>{success}</b>\n"
-        f"❌ Failed: <b>{failed}</b>\n"
-        f"🚫 Blocked/Cleanup: <b>{len(blocked)}</b>\n"
-        f"👥 Total Users: <b>{len(all_users)}</b>\n"
-        f"🎤 Voice: {'✅ Yes' if has_voice else '❌ No'}\n\n"
-        f"📝 <b>Message:</b>\n<i>{alert_msg[:200]}</i>",
+        f"✅ <b>Alert Mail Sent!</b>\n\n📤 Success: <b>{success}</b>\n❌ Failed: <b>{failed}</b>\n"
+        f"🚫 Blocked: <b>{len(blocked)}</b>\n👥 Total: <b>{len(all_users)}</b>\n"
+        f"🎤 Voice: {'✅ Yes' if has_voice else '❌ No'}\n\n📝 <b>Message:</b>\n<i>{alert_msg[:200]}</i>",
         parse_mode="HTML"
     )
 
@@ -1172,13 +1418,221 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
-    active_subs = sum(1 for s in subscriptions.values()
-                      if datetime.fromisoformat(s["expires_at"]) > datetime.now())
-
+    active_subs = sum(1 for s in subscriptions.values() if datetime.fromisoformat(s["expires_at"]) > datetime.now())
     await update.message.reply_text(
-        f"👥 <b>Total Registered Users:</b> <code>{len(all_users)}</code>\n"
-        f"🎁 <b>Active Subscriptions:</b> <code>{active_subs}</code>",
+        f"👥 <b>Registered Users:</b> <code>{len(all_users)}</code>\n"
+        f"🎁 <b>Active Subscriptions:</b> <code>{active_subs}</code>\n"
+        f"🚫 <b>Banned Users:</b> <code>{len(banned_users)}</code>\n"
+        f"🎟 <b>Active Coupons:</b> <code>{len(coupons)}</code>",
+        parse_mode="HTML"
+    )
+
+
+# ---------------- COUPON COMMANDS ----------------
+async def cmd_coupon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    parts = update.message.text.split()
+    if len(parts) < 2:
+        await update.message.reply_text(
+            "🎟 <b>Coupon Management</b>\n\n"
+            "<code>/coupon add &lt;CODE&gt; &lt;DISCOUNT%&gt; &lt;USES&gt;</code>\n"
+            "<code>/coupon list</code>\n"
+            "<code>/coupon delete &lt;CODE&gt;</code>\n\n"
+            "Example: <code>/coupon add SAVE20 20 100</code>",
+            parse_mode="HTML"
+        )
+        return
+    action = parts[1].lower()
+    if action == "add" and len(parts) >= 5:
+        try:
+            code = parts[2].upper()
+            discount = int(parts[3])
+            uses = int(parts[4])
+        except ValueError:
+            await update.message.reply_text("❌ Invalid format")
+            return
+        if not 1 <= discount <= 90:
+            await update.message.reply_text("❌ Discount 1-90%")
+            return
+        coupons[code] = {"discount": discount, "uses_left": uses, "created_by": user_id, "created_at": datetime.now().isoformat()}
+        save_coupons()
+        log_admin(user_id, "COUPON_ADD", f"{code} {discount}% x{uses}")
+        await update.message.reply_text(
+            f"✅ <b>Coupon Created!</b>\n\n🎟 Code: <code>{code}</code>\n💰 Discount: <b>{discount}%</b>\n📊 Uses: <b>{uses}</b>",
+            parse_mode="HTML"
+        )
+    elif action == "list":
+        if not coupons:
+            await update.message.reply_text("No coupons")
+            return
+        text = "🎟 <b>Active Coupons:</b>\n\n"
+        for code, c in coupons.items():
+            text += f"<code>{code}</code> — {c['discount']}% off — uses: {c['uses_left']}\n"
+        await update.message.reply_text(text, parse_mode="HTML")
+    elif action == "delete" and len(parts) >= 3:
+        code = parts[2].upper()
+        if code in coupons:
+            del coupons[code]
+            save_coupons()
+            log_admin(user_id, "COUPON_DEL", code)
+            await update.message.reply_text(f"✅ Deleted {code}")
+        else:
+            await update.message.reply_text(f"❌ {code} not found")
+    else:
+        await update.message.reply_text("❌ Invalid action")
+
+
+# ---------------- /reply (Support ticket reply) ----------------
+async def cmd_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    parts = update.message.text.split(None, 2)
+    if len(parts) < 3:
+        await update.message.reply_text("Usage: <code>/reply T0001 &lt;message&gt;</code>", parse_mode="HTML")
+        return
+    ticket_id = parts[1].strip().upper()
+    reply_msg = parts[2].strip()
+    ticket = tickets.get(ticket_id)
+    if not ticket:
+        await update.message.reply_text(f"❌ {ticket_id} not found")
+        return
+    if ticket["status"] == "closed":
+        await update.message.reply_text("⚠️ Ticket closed")
+        return
+    try:
+        await context.bot.send_message(
+            chat_id=ticket["user_id"],
+            text=f"📞 <b>Support Reply</b>\n\n🆔 <code>{ticket_id}</code>\n\n{reply_msg}",
+            parse_mode="HTML",
+        )
+        ticket["status"] = "closed"
+        ticket["replied_at"] = datetime.now().isoformat()
+        save_tickets()
+        log_admin(user_id, "REPLY", ticket_id)
+        await update.message.reply_text(f"✅ Reply sent for {ticket_id}")
+    except Exception as e:
+        await update.message.reply_text(f"❌ {e}")
+
+
+async def cmd_tickets(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    open_tickets = [(tid, t) for tid, t in tickets.items() if t["status"] == "open"]
+    if not open_tickets:
+        await update.message.reply_text("✅ No open tickets")
+        return
+    text = "📞 <b>Open Tickets:</b>\n\n"
+    for tid, t in open_tickets:
+        text += f"<code>{tid}</code> — @{t['username']}\n  {t['message'][:80]}\n\n"
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
+# ---------------- /ban /unban /bans ----------------
+async def cmd_ban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    parts = update.message.text.split(None, 2)
+    if len(parts) < 2:
+        await update.message.reply_text("Usage: <code>/ban &lt;user_id&gt; [reason]</code>", parse_mode="HTML")
+        return
+    try:
+        target = int(parts[1])
+    except ValueError:
+        await update.message.reply_text("❌ Invalid ID")
+        return
+    reason = parts[2] if len(parts) >= 3 else "No reason"
+    banned_users[str(target)] = {"reason": reason, "banned_at": datetime.now().isoformat()}
+    save_bans()
+    log_admin(user_id, "BAN", f"{target}: {reason}")
+    await update.message.reply_text(f"🚫 User <code>{target}</code> banned.\nReason: {reason}", parse_mode="HTML")
+    try:
+        await context.bot.send_message(chat_id=target, text=f"🚫 You have been banned.\nReason: {reason}\nContact admin.")
+    except Exception:
+        pass
+
+
+async def cmd_unban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    parts = update.message.text.split()
+    if len(parts) < 2:
+        await update.message.reply_text("Usage: <code>/unban &lt;user_id&gt;</code>", parse_mode="HTML")
+        return
+    try:
+        target = int(parts[1])
+    except ValueError:
+        await update.message.reply_text("❌ Invalid ID")
+        return
+    if str(target) in banned_users:
+        del banned_users[str(target)]
+        save_bans()
+        log_admin(user_id, "UNBAN", str(target))
+        await update.message.reply_text(f"✅ User <code>{target}</code> unbanned", parse_mode="HTML")
+    else:
+        await update.message.reply_text(f"❌ {target} not banned")
+
+
+async def cmd_bans(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    if not banned_users:
+        await update.message.reply_text("✅ No banned users")
+        return
+    text = "🚫 <b>Banned Users:</b>\n\n"
+    for uid, b in banned_users.items():
+        text += f"<code>{uid}</code> — {b['reason']}\n"
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
+# ---------------- /activity (Admin activity log) ----------------
+async def cmd_activity(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+    if not activity_log:
+        await update.message.reply_text("No activity")
+        return
+    text = "📋 <b>Admin Activity (last 20):</b>\n\n"
+    for entry in activity_log[-20:]:
+        text += f"🕐 {entry['time'][11:19]} — {entry['action']}\n  {entry['details']}\n\n"
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
+# ---------------- /referral ----------------
+async def cmd_referral(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    ref = get_or_create_referral(user_id)
+    bot_username = (await context.bot.get_me()).username
+    link = f"https://t.me/{bot_username}?start={ref['code']}"
+    await update.message.reply_text(
+        f"🎁 <b>Refer & Earn</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"🔗 <b>Your Link:</b>\n<code>{link}</code>\n\n"
+        f"🎟 <b>Your Code:</b> <code>{ref['code']}</code>\n"
+        f"👥 <b>Referred:</b> {len(ref['referred_users'])} users\n"
+        f"💰 <b>Discount Balance:</b> {ref.get('discount_balance', 0)}%\n\n"
+        f"💡 Har referral pe <b>+10% discount</b> milega!",
+        parse_mode="HTML"
+    )
+
+
+# ---------------- /about ----------------
+async def cmd_about(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        f"ℹ️ <b>About Bot</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"🤖 <b>VIP CORE Bot</b>\n"
+        f"📦 Premium Files (BGMI, PUBG, etc.)\n"
+        f"🎬 Step-by-Step Tutorials\n"
+        f"🔑 Auto Key Delivery\n"
+        f"⚡ Fast Support\n\n"
+        f"📞 <b>Contact:</b> @{ADMIN_USERNAME or 'admin'}\n\n"
+        f"⚙️ <b>Build By SecureX Rebrand Automation</b>",
         parse_mode="HTML"
     )
 
@@ -1188,402 +1642,224 @@ async def cmd_save_alert_voice(update: Update, context: ContextTypes.DEFAULT_TYP
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     msg = update.message
     target = msg.reply_to_message if msg.reply_to_message else msg
-
     voice_obj = target.voice or target.audio
     if not voice_obj:
-        await msg.reply_text(
-            "❌ <b>Voice Note Bhejo</b>\n\n"
-            "Do tarike:\n"
-            "1️⃣ Voice note bhejo caption <code>/savealertvoice</code> ke saath\n"
-            "2️⃣ Voice note pe reply karke <code>/savealertvoice</code> bhejo",
-            parse_mode="HTML"
-        )
+        await msg.reply_text("❌ Voice note bhejo caption <code>/savealertvoice</code> ke saath", parse_mode="HTML")
         return
-
-    duration = getattr(voice_obj, "duration", 0)
-    file_id = voice_obj.file_id
-
-    alert_voice["file_id"] = file_id
+    alert_voice["file_id"] = voice_obj.file_id
     save_alert_voice()
-
+    log_admin(user_id, "VOICE_SAVE", "Alert voice saved")
     await msg.reply_text(
-        f"✅ <b>Alert Voice Saved!</b>\n\n"
-        f"📊 Duration: {duration}s\n"
-        f"🔑 <code>{file_id}</code>\n\n"
-        f"✨ Ab <code>/alert &lt;message&gt;</code> bhejne pe voice + text dono jayega!",
+        f"✅ <b>Alert Voice Saved!</b>\n\n📊 Duration: {getattr(voice_obj, 'duration', 0)}s\n\n"
+        f"✨ Ab /alert pe voice + text jayega!",
         parse_mode="HTML"
     )
 
 
-# ---------------- /removealertvoice ----------------
 async def cmd_remove_alert_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     alert_voice["file_id"] = None
     save_alert_voice()
-
-    await update.message.reply_text(
-        "✅ Alert voice removed!\n"
-        "Ab alerts sirf text mein jayenge."
-    )
+    await update.message.reply_text("✅ Alert voice removed!")
 
 
-# ---------------- /voicechance ----------------
 async def cmd_voice_chance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     parts = update.message.text.split()
     current = alert_voice.get("chance", 50)
-
     if len(parts) < 2:
         await update.message.reply_text(
-            f"🎲 <b>Alert Voice Chance</b>\n\n"
-            f"Current: <b>{current}%</b>\n"
-            f"→ Har alert pe {current}% chance voice jayega\n\n"
-            f"<b>Change karne ke liye:</b>\n"
-            f"<code>/voicechance &lt;0-100&gt;</code>\n\n"
-            f"Examples:\n"
-            f"• <code>/voicechance 100</code> → Hamesha voice\n"
-            f"• <code>/voicechance 50</code> → 50% chance (default)\n"
-            f"• <code>/voicechance 30</code> → 30% chance\n"
-            f"• <code>/voicechance 0</code> → Voice hamesha OFF",
+            f"🎲 <b>Alert Voice Chance</b>\n\nCurrent: <b>{current}%</b>\n\n"
+            f"<code>/voicechance &lt;0-100&gt;</code>",
             parse_mode="HTML"
         )
         return
-
     try:
         new_chance = int(parts[1])
         if not 0 <= new_chance <= 100:
             raise ValueError()
     except ValueError:
-        await update.message.reply_text(
-            "❌ Invalid number. 0 se 100 ke beech likho.\n"
-            "Example: <code>/voicechance 50</code>",
-            parse_mode="HTML"
-        )
+        await update.message.reply_text("❌ 0-100 ke beech likho")
         return
-
     alert_voice["chance"] = new_chance
     save_alert_voice()
-
-    if new_chance == 0:
-        mode = "Voice hamesha OFF 🔇"
-    elif new_chance == 100:
-        mode = "Voice hamesha ON 🔊"
-    else:
-        mode = f"{new_chance}% chance voice 🎲"
-
-    await update.message.reply_text(
-        f"✅ <b>Voice chance updated!</b>\n\n"
-        f"🎲 New setting: <b>{new_chance}%</b>\n"
-        f"📢 {mode}",
-        parse_mode="HTML"
-    )
+    await update.message.reply_text(f"✅ Voice chance set: <b>{new_chance}%</b>", parse_mode="HTML")
 
 
-# ---------------- /grant (Manual Paid Access) ----------------
+# ---------------- /grant ----------------
 async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     admin_id = update.effective_user.id
-
     if ADMIN_ID and admin_id != ADMIN_ID:
-        await update.message.reply_text("❌ Sirf admin yeh command use kar sakta hai.")
+        await update.message.reply_text("❌ Sirf admin.")
         return
-
     parts = update.message.text.split()
     reply_msg = update.message.reply_to_message
-
     if reply_msg and reply_msg.from_user:
         if len(parts) < 3:
-            await update.message.reply_text(
-                "📝 <b>Usage (reply method):</b>\n"
-                "User ke message pe reply karke:\n"
-                "<code>/grant &lt;GAME&gt; &lt;PLAN&gt;</code>\n\n"
-                "Example: <code>/grant BGMI p_30d</code>\n\n"
-                "📝 <b>Usage (user_id method):</b>\n"
-                "<code>/grant &lt;USER_ID&gt; &lt;GAME&gt; &lt;PLAN&gt;</code>\n\n"
-                "Example: <code>/grant 684654367 BGMI p_30d</code>\n\n"
-                "🎮 <b>Games:</b> BGMI, BGMI_AIR, PUBG_GLOBAL, BGMI_KR\n"
-                "📅 <b>Plans:</b> p_12h, p_1d, p_3d, p_7d, p_14d, p_30d, p_60d",
-                parse_mode="HTML"
-            )
+            await update.message.reply_text("Usage: /grant <GAME> <PLAN> (reply) ya /grant <ID> <GAME> <PLAN>", parse_mode="HTML")
             return
-
         target_id = reply_msg.from_user.id
         target_username = reply_msg.from_user.username or reply_msg.from_user.first_name or str(target_id)
         game = parts[1].upper()
         plan_key = parts[2].lower()
     else:
         if len(parts) < 4:
-            await update.message.reply_text(
-                "❌ Usage: <code>/grant &lt;user_id&gt; &lt;game&gt; &lt;plan&gt;</code>\n\n"
-                "Example: <code>/grant 684654367 BGMI p_30d</code>\n\n"
-                "Ya user ke message pe reply karke:\n"
-                "<code>/grant &lt;game&gt; &lt;plan&gt;</code>",
-                parse_mode="HTML"
-            )
+            await update.message.reply_text("Usage: /grant <USER_ID> <GAME> <PLAN>", parse_mode="HTML")
             return
-
         try:
             target_id = int(parts[1])
         except ValueError:
-            await update.message.reply_text("❌ User ID number hona chahiye")
+            await update.message.reply_text("❌ Invalid user ID")
             return
-
         target_username = str(target_id)
         game = parts[2].upper()
         plan_key = parts[3].lower()
 
     if game not in PAID_FILES:
-        await update.message.reply_text(
-            f"❌ Invalid game: <code>{game}</code>\n"
-            f"Valid: {', '.join(PAID_FILES.keys())}",
-            parse_mode="HTML"
-        )
+        await update.message.reply_text(f"❌ Invalid game. Valid: {', '.join(PAID_FILES.keys())}", parse_mode="HTML")
         return
-
     plan = PAYMENT_PLANS.get(plan_key)
     if not plan:
-        await update.message.reply_text(
-            f"❌ Invalid plan: <code>{plan_key}</code>\n"
-            f"Valid: {', '.join(PAYMENT_PLANS.keys())}",
-            parse_mode="HTML"
-        )
+        await update.message.reply_text(f"❌ Invalid plan. Valid: {', '.join(PAYMENT_PLANS.keys())}", parse_mode="HTML")
         return
 
     payment_id = generate_payment_id()
     auto_key = generate_key(game, plan_key)
-
     payments[payment_id] = {
-        "user_id": target_id,
-        "username": target_username,
-        "game": game,
-        "plan_key": plan_key,
-        "plan_label": plan["label"],
-        "amount": 0,
-        "status": "approved",
-        "key": auto_key,
-        "key_sent": True,
-        "granted_by_admin": True,
-        "created_at": datetime.now().isoformat(),
+        "user_id": target_id, "username": target_username, "game": game,
+        "plan_key": plan_key, "plan_label": plan["label"], "amount": 0,
+        "status": "approved", "key": auto_key, "key_sent": True,
+        "granted_by_admin": True, "created_at": datetime.now().isoformat(),
     }
     save_payments()
-
     create_subscription(target_id, plan_key, plan["label"], key_value=auto_key)
+    log_admin(admin_id, "GRANT", f"{target_id} → {game} {plan['label']}")
     time_left = format_time_remaining(subscriptions[str(target_id)]["expires_at"])
 
     await update.message.reply_text(
-        f"✅ <b>Access Granted!</b>\n\n"
-        f"👤 User: <code>{target_id}</code>\n"
-        f"🎮 Game: <b>{game}</b>\n"
-        f"📅 Plan: <b>{plan['label']}</b>\n"
-        f"🆔 Payment ID: <code>{payment_id}</code>\n"
-        f"🔑 Key: <code>{auto_key}</code>\n"
-        f"⏳ Valid for: <b>{time_left}</b>\n\n"
-        f"📤 Delivering to user...",
+        f"✅ <b>Access Granted!</b>\n\n👤 {target_id}\n🎮 {game}\n📅 {plan['label']}\n"
+        f"🔑 <code>{auto_key}</code>\n⏳ {time_left}",
         parse_mode="HTML"
     )
 
     delivered = []
-
     vid = VIDEOS.get(game)
     if vid and not vid.startswith("PLACEHOLDER"):
         try:
-            await context.bot.send_video(
-                chat_id=target_id, video=vid,
-                caption=f"🎬 <b>{game}</b> — Steps Video",
-                parse_mode="HTML",
-            )
+            await context.bot.send_video(chat_id=target_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
             delivered.append("video")
-        except Exception as e:
-            logger.error(f"grant video: {e}")
-
+        except Exception:
+            pass
     file_id = PAID_FILES.get(game)
     if file_id and not file_id.startswith("PLACEHOLDER"):
         try:
-            vip_prefix = (
-                f"<b>🎁 BONUS ACCESS — {plan['label']}</b>\n"
-                f"🆔 <code>{payment_id}</code>\n"
-                f"⏳ Valid for: <b>{time_left}</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n\n"
-            )
-            await context.bot.send_document(
-                chat_id=target_id,
-                document=file_id,
-                caption=get_pak_caption(game, prefix=vip_prefix),
-                parse_mode="HTML",
-            )
+            vip_prefix = f"<b>🎁 BONUS ACCESS — {plan['label']}</b>\n🆔 <code>{payment_id}</code>\n⏳ Valid for: <b>{time_left}</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+            await context.bot.send_document(chat_id=target_id, document=file_id, caption=get_pak_caption(game, prefix=vip_prefix), parse_mode="HTML")
             delivered.append("file")
-        except Exception as e:
-            logger.error(f"grant file: {e}")
-
+        except Exception:
+            pass
     try:
         await context.bot.send_message(
             chat_id=target_id,
-            text=(
-                f"🎉 <b>Special Access Granted!</b>\n"
-                f"━━━━━━━━━━━━━━━━━━\n\n"
-                f"🆔 <code>{payment_id}</code>\n"
-                f"🎮 {game}\n"
-                f"📅 {plan['label']}\n"
-                f"⏳ Valid for: <b>{time_left}</b>\n\n"
-                f"🔐 <b>Your Key:</b>\n"
-                f"<code>{auto_key}</code>\n\n"
-                f"✨ Ab aap <b>sabhi games</b> ke paid files access kar sakte hain!\n"
-                f"📌 Key save kar lo!",
-            ),
-            parse_mode="HTML",
+            text=f"🎉 <b>Special Access Granted!</b>\n\n🆔 <code>{payment_id}</code>\n🎮 {game}\n📅 {plan['label']}\n⏳ {time_left}\n\n🔐 <b>Key:</b> <code>{auto_key}</code>\n\n✨ Sab games access!",
+            parse_mode="HTML"
         )
         delivered.append("key")
-    except Exception as e:
-        logger.error(f"grant key: {e}")
-
-    await update.message.reply_text(
-        f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}"
-    )
+    except Exception:
+        pass
+    await update.message.reply_text(f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}")
 
 
-# ---------------- /revoke (Remove Access) ----------------
+# ---------------- /revoke ----------------
 async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
     admin_id = update.effective_user.id
     if ADMIN_ID and admin_id != ADMIN_ID:
         return
-
     parts = update.message.text.split()
     if len(parts) < 2:
-        await update.message.reply_text(
-            "Usage: <code>/revoke &lt;payment_id&gt;</code>\n"
-            "Example: <code>/revoke P0001</code>\n\n"
-            "Ya user ID se: <code>/revoke user &lt;user_id&gt;</code>",
-            parse_mode="HTML"
-        )
+        await update.message.reply_text("Usage: <code>/revoke &lt;payment_id&gt;</code> ya <code>/revoke user &lt;id&gt;</code>", parse_mode="HTML")
         return
-
     if parts[1].lower() == "user" and len(parts) >= 3:
         try:
             uid = int(parts[2])
         except ValueError:
             await update.message.reply_text("❌ Invalid user ID")
             return
-
         if str(uid) in subscriptions:
             del subscriptions[str(uid)]
             save_subscriptions()
+            log_admin(admin_id, "REVOKE_USER", str(uid))
             await update.message.reply_text(f"✅ Subscription removed for <code>{uid}</code>", parse_mode="HTML")
             try:
-                await context.bot.send_message(
-                    chat_id=uid,
-                    text="❌ <b>Your VIP Access Revoked</b>\n\nAdmin se contact karein.",
-                    parse_mode="HTML",
-                )
+                await context.bot.send_message(chat_id=uid, text="❌ <b>Your VIP Access Revoked</b>\n\nAdmin se contact karein.", parse_mode="HTML")
             except Exception:
                 pass
         else:
             await update.message.reply_text(f"❌ No active subscription for {uid}")
         return
-
     payment_id = parts[1].strip().upper()
     payment = payments.get(payment_id)
-
     if not payment:
         await update.message.reply_text(f"❌ {payment_id} not found")
         return
-
     if payment["status"] == "revoked":
         await update.message.reply_text("⚠️ Already revoked")
         return
-
     payment["status"] = "revoked"
     save_payments()
-
     if str(payment["user_id"]) in subscriptions:
         del subscriptions[str(payment["user_id"])]
         save_subscriptions()
-        logger.info(f"Subscription removed for {payment['user_id']}")
-
-    await update.message.reply_text(
-        f"✅ Revoked: <code>{payment_id}</code>\n"
-        f"👤 <code>{payment['user_id']}</code>\n"
-        f"🎮 {payment['game']} — {payment['plan_label']}",
-        parse_mode="HTML"
-    )
-
+    log_admin(admin_id, "REVOKE", payment_id)
+    await update.message.reply_text(f"✅ Revoked: <code>{payment_id}</code>", parse_mode="HTML")
     try:
-        await context.bot.send_message(
-            chat_id=payment["user_id"],
-            text=(
-                f"❌ <b>Your VIP Access Revoked</b>\n\n"
-                f"🆔 <code>{payment_id}</code>\n"
-                f"🎮 {payment['game']}\n"
-                f"📅 {payment['plan_label']}\n\n"
-                f"Admin se contact karein."
-            ),
-            parse_mode="HTML",
-        )
-    except Exception as e:
-        logger.error(f"revoke notify: {e}")
+        await context.bot.send_message(chat_id=payment["user_id"], text=f"❌ <b>Your VIP Access Revoked</b>\n\n🆔 <code>{payment_id}</code>\n\nAdmin se contact karein.", parse_mode="HTML")
+    except Exception:
+        pass
 
 
-# ---------------- /granted (List Granted Users) ----------------
+# ---------------- /granted /subs ----------------
 async def cmd_granted(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
-    granted = [
-        (pid, p) for pid, p in payments.items()
-        if p.get("granted_by_admin") and p["status"] == "approved"
-    ]
-
+    granted = [(pid, p) for pid, p in payments.items() if p.get("granted_by_admin") and p["status"] == "approved"]
     if not granted:
         await update.message.reply_text("✅ Koi granted access nahi hai")
         return
-
     text = "🎁 <b>Granted Access:</b>\n\n"
     for pid, p in granted:
         sub = subscriptions.get(str(p["user_id"]))
         status = "✅ Active" if sub else "❌ Expired"
         time_left = format_time_remaining(sub["expires_at"]) if sub else "-"
-        text += (
-            f"<code>{pid}</code> — @{p['username']} (<code>{p['user_id']}</code>)\n"
-            f"  {p['game']} / {p['plan_label']} / {status} ({time_left})\n\n"
-        )
+        text += f"<code>{pid}</code> — @{p['username']}\n  {p['game']} / {p['plan_label']} / {status} ({time_left})\n\n"
     await update.message.reply_text(text, parse_mode="HTML")
 
 
-# ---------------- /subs (List Active Subscriptions) ----------------
 async def cmd_subs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     active = []
     for uid, sub in subscriptions.items():
         try:
-            expires = datetime.fromisoformat(sub["expires_at"])
-            if expires > datetime.now():
+            if datetime.fromisoformat(sub["expires_at"]) > datetime.now():
                 active.append((uid, sub))
         except Exception:
             pass
-
     if not active:
-        await update.message.reply_text("✅ Koi active subscription nahi hai")
+        await update.message.reply_text("✅ No active subscriptions")
         return
-
     text = "🎁 <b>Active Subscriptions:</b>\n\n"
     for uid, sub in active:
         time_left = format_time_remaining(sub["expires_at"])
-        text += (
-            f"👤 <code>{uid}</code>\n"
-            f"  📅 {sub['plan_label']} — ⏳ {time_left}\n"
-            f"  🔐 <code>{sub.get('key', 'N/A')}</code>\n\n"
-        )
+        text += f"👤 <code>{uid}</code>\n  📅 {sub['plan_label']} — ⏳ {time_left}\n\n"
     await update.message.reply_text(text, parse_mode="HTML")
 
 
@@ -1592,65 +1868,57 @@ async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if ADMIN_ID and user_id != ADMIN_ID:
         return
-
     msg = update.message
     obj, kind = None, None
     if msg.document: obj, kind = msg.document, "DOCUMENT"
     elif msg.video:  obj, kind = msg.video, "VIDEO"
     elif msg.photo:  obj, kind = msg.photo[-1], "PHOTO"
     elif msg.animation: obj, kind = msg.animation, "ANIMATION"
-
     if not obj:
         return
-
     size = getattr(obj, "file_size", 0) / 1024 / 1024
     name = getattr(obj, "file_name", "N/A")
-
     await msg.reply_text(
-        f"✅ <b>{kind} ID</b>\n\n"
-        f"📄 <code>{name}</code>\n"
-        f"📊 {size:.2f} MB\n\n"
-        f"🔑 <code>{obj.file_id}</code>",
-        parse_mode="HTML",
+        f"✅ <b>{kind} ID</b>\n\n📄 <code>{name}</code>\n📊 {size:.2f} MB\n\n🔑 <code>{obj.file_id}</code>",
+        parse_mode="HTML"
     )
 
 
 # ---------------- BOT COMMAND MENU ----------------
 async def setup_commands(app):
     from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault
-
     user_commands = [
-        BotCommand("start", "Bot start karein"),
-        BotCommand("mykey", "Apni subscription aur keys dekhein"),
+        BotCommand("start", "🚀 Bot start karein"),
+        BotCommand("mykey", "🔑 Apni subscription aur keys"),
+        BotCommand("referral", "🎁 Refer & Earn"),
+        BotCommand("about", "ℹ️ About this bot"),
     ]
-
-    admin_commands = [
-        BotCommand("start", "Bot start karein"),
-        BotCommand("mykey", "Apni subscription aur keys"),
-        BotCommand("key", "Manual key bhejo — /key P0001 ABCD"),
-        BotCommand("pending", "Pending payments dekho"),
-        BotCommand("alert", "Broadcast — /alert message"),
-        BotCommand("users", "Users aur subs count"),
-        BotCommand("save", "File/Video ID capture"),
-        BotCommand("savealertvoice", "Alert voice save karo"),
-        BotCommand("removealertvoice", "Alert voice remove karo"),
-        BotCommand("voicechance", "Alert voice chance — 0-100%"),
-        BotCommand("grant", "Paid access do — /grant ID GAME PLAN"),
-        BotCommand("revoke", "Access revoke karo — /revoke P0001"),
-        BotCommand("granted", "Granted users list"),
-        BotCommand("subs", "Active subscriptions list"),
+    admin_commands = user_commands + [
+        BotCommand("key", "🔐 Manual key bhejo"),
+        BotCommand("pending", "⏳ Pending payments"),
+        BotCommand("alert", "📢 Broadcast message"),
+        BotCommand("users", "👥 Stats"),
+        BotCommand("save", "💾 File ID capture"),
+        BotCommand("savealertvoice", "🎤 Voice save"),
+        BotCommand("removealertvoice", "🔇 Voice remove"),
+        BotCommand("voicechance", "🎲 Voice chance 0-100"),
+        BotCommand("grant", "🎁 Paid access do"),
+        BotCommand("revoke", "❌ Access revoke"),
+        BotCommand("granted", "📋 Granted users"),
+        BotCommand("subs", "🎁 Active subs"),
+        BotCommand("coupon", "🎟 Coupon management"),
+        BotCommand("tickets", "📞 Support tickets"),
+        BotCommand("reply", "💬 Reply to ticket"),
+        BotCommand("ban", "🚫 Ban user"),
+        BotCommand("unban", "✅ Unban user"),
+        BotCommand("bans", "🚫 Banned list"),
+        BotCommand("activity", "📋 Admin activity log"),
     ]
-
     try:
         await app.bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
-        logger.info(f"✅ {len(user_commands)} user commands set")
-
         if ADMIN_ID:
-            await app.bot.set_my_commands(
-                admin_commands,
-                scope=BotCommandScopeChat(chat_id=ADMIN_ID)
-            )
-            logger.info(f"✅ {len(admin_commands)} admin commands set for {ADMIN_ID}")
+            await app.bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=ADMIN_ID))
+        logger.info("✅ Commands set")
     except Exception as e:
         logger.error(f"set_my_commands failed: {e}")
 
@@ -1660,7 +1928,7 @@ def main():
     if not BOT_TOKEN:
         raise SystemExit("❌ BOT_TOKEN missing!")
     if not ADMIN_ID:
-        logger.warning("⚠️ ADMIN_ID missing — payment approval nahi hoga!")
+        logger.warning("⚠️ ADMIN_ID missing!")
 
     app = Application.builder().token(BOT_TOKEN).post_init(setup_commands).build()
 
@@ -1677,6 +1945,15 @@ def main():
     app.add_handler(CommandHandler("revoke", cmd_revoke))
     app.add_handler(CommandHandler("granted", cmd_granted))
     app.add_handler(CommandHandler("subs", cmd_subs))
+    app.add_handler(CommandHandler("coupon", cmd_coupon))
+    app.add_handler(CommandHandler("tickets", cmd_tickets))
+    app.add_handler(CommandHandler("reply", cmd_reply))
+    app.add_handler(CommandHandler("ban", cmd_ban))
+    app.add_handler(CommandHandler("unban", cmd_unban))
+    app.add_handler(CommandHandler("bans", cmd_bans))
+    app.add_handler(CommandHandler("activity", cmd_activity))
+    app.add_handler(CommandHandler("referral", cmd_referral))
+    app.add_handler(CommandHandler("about", cmd_about))
     app.add_handler(CallbackQueryHandler(button_handler))
 
     app.add_handler(MessageHandler(
@@ -1696,7 +1973,13 @@ def main():
         handle_screenshot,
     ))
 
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input))
+
     app.add_error_handler(error_handler)
+
+    # Reminder job — every 30 minutes
+    if app.job_queue:
+        app.job_queue.run_repeating(reminder_job, interval=1800, first=60)
 
     logger.info("🤖 Bot starting...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
