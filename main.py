@@ -1158,22 +1158,23 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             logger.error(f"forward screenshot: {e}")
         try:
-            discount_text = f"🎁 Discount: {discount}% off\n" if discount > 0 else ""
-            await context.bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    f"💳 <b>New Payment Request</b>\n\n"
-                    f"🆔 <code>{payment_id}</code>\n"
-                    f"👤 @{user.username or 'N/A'} (<code>{user_id}</code>)\n"
-                    f"🎮 {game}\n"
-                    f"📅 {plan['label']}\n"
-                    f"💰 ₹{final_amount} {f'(was ₹{plan[\"amount\"]})' if discount > 0 else ''}\n"
-                    f"{discount_text}\n"
-                    f"⬆️ Screenshot verify karo:"
-                ),
-                parse_mode="HTML",
-                reply_markup=admin_action_menu(payment_id),
-            )
+    was_text = f" (was ₹{plan['amount']})" if discount > 0 else ""
+    discount_text = f"🎁 Discount: {discount}% off\n" if discount > 0 else ""
+    await context.bot.send_message(
+        chat_id=ADMIN_ID,
+        text=(
+            f"💳 <b>New Payment Request</b>\n\n"
+            f"🆔 <code>{payment_id}</code>\n"
+            f"👤 @{user.username or 'N/A'} (<code>{user_id}</code>)\n"
+            f"🎮 {game}\n"
+            f"📅 {plan['label']}\n"
+            f"💰 ₹{final_amount}{was_text}\n"
+            f"{discount_text}\n"
+            f"⬆️ Screenshot verify karo:"
+        ),
+        parse_mode="HTML",
+        reply_markup=admin_action_menu(payment_id),
+    )
         except Exception as e:
             logger.error(f"admin notify: {e}")
 
