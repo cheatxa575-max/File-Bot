@@ -4,7 +4,7 @@ import logging
 import secrets
 import string
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -24,12 +24,10 @@ ADMIN_USERNAME  = os.getenv("ADMIN_USERNAME")
 QR_CODE_FILE_ID = os.getenv("QR_CODE_FILE_ID", "")
 UPI_ID          = os.getenv("UPI_ID", "")
 
-# Channels
 SHADOW_CHAT_CHANNEL = os.getenv("SHADOW_CHAT_CHANNEL")
 SHADOW_CHAT_LINK    = os.getenv("SHADOW_CHAT_LINK", "https://t.me/")
 FEEDBACK_CHANNEL    = os.getenv("FEEDBACK_CHANNEL")
 
-# Welcome photo
 WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
 
 
@@ -55,7 +53,6 @@ VIDEOS = {
     "BGMI_KR":     "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
 }
 
-# 🎮 Game Titles
 GAME_TITLES = {
     "BGMI":        "BGMI OFFICIAL PUBLIC PAK V7",
     "BGMI_AIR":    "BGMI AIR OFFICIAL PUBLIC PAK V7",
@@ -63,7 +60,6 @@ GAME_TITLES = {
     "BGMI_KR":     "BGMI KR OFFICIAL PUBLIC PAK V7",
 }
 
-# 📝 Common Description
 PAK_DESCRIPTION = (
     "━━━━━━━━━━━━━━━━━━\n\n"
     "👑 <b>ESP System</b> 🔽\n"
@@ -167,6 +163,108 @@ def save_users():
         logger.error(f"save users: {e}")
 
 all_users = load_users()
+
+
+# ---------------- SUBSCRIPTION STORAGE ----------------
+SUBSCRIPTIONS_FILE = "subscriptions.json"
+
+PLAN_DURATIONS = {
+    "p_12h": 12 * 3600,
+    "p_1d":  24 * 3600,
+    "p_3d":  3 * 24 * 3600,
+    "p_7d":  7 * 24 * 3600,
+    "p_14d": 15 * 24 * 3600,
+    "p_30d": 30 * 24 * 3600,
+    "p_60d": 60 * 24 * 3600,
+}
+
+def load_subscriptions():
+    try:
+        if os.path.exists(SUBSCRIPTIONS_FILE):
+            with open(SUBSCRIPTIONS_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load subscriptions: {e}")
+    return {}
+
+def save_subscriptions():
+    try:
+        with open(SUBSCRIPTIONS_FILE, "w") as f:
+            json.dump(subscriptions, f, indent=2)
+    except Exception as e:
+        logger.error(f"save subscriptions: {e}")
+
+subscriptions = load_subscriptions()
+
+
+def get_active_subscription(user_id):
+    """Check agar user ki subscription valid hai."""
+    sub = subscriptions.get(str(user_id))
+    if not sub:
+        return None
+    try:
+        expires = datetime.fromisoformat(sub["expires_at"])
+        if expires < datetime.now():
+            del subscriptions[str(user_id)]
+            save_subscriptions()
+            return None
+        return sub
+    except Exception as e:
+        logger.error(f"subscription check error: {e}")
+        return None
+
+
+def create_subscription(user_id, plan_key, plan_label, key_value=None):
+    """User ke liye naya subscription banao (ya extend karo)."""
+    duration = PLAN_DURATIONS.get(plan_key, 0)
+    if duration <= 0:
+        logger.warning(f"Unknown plan: {plan_key}")
+        return None
+
+    now = datetime.now()
+    existing = subscriptions.get(str(user_id))
+
+    if existing:
+        try:
+            old_expires = datetime.fromisoformat(existing["expires_at"])
+            if old_expires > now:
+                now = old_expires
+        except Exception:
+            pass
+
+    expires = now + timedelta(seconds=duration)
+
+    subscriptions[str(user_id)] = {
+        "plan_key": plan_key,
+        "plan_label": plan_label,
+        "key": key_value or (existing.get("key") if existing else None),
+        "started_at": datetime.now().isoformat(),
+        "expires_at": expires.isoformat(),
+        "duration_seconds": duration,
+    }
+    save_subscriptions()
+    logger.info(f"Subscription created: {user_id} → {plan_label} (expires {expires})")
+    return subscriptions[str(user_id)]
+
+
+def format_time_remaining(expires_at_str):
+    """Human-readable time remaining."""
+    try:
+        expires = datetime.fromisoformat(expires_at_str)
+        delta = expires - datetime.now()
+        if delta.total_seconds() <= 0:
+            return "Expired"
+        days = delta.days
+        hours, rem = divmod(delta.seconds, 3600)
+        minutes = rem // 60
+        if days > 0:
+            return f"{days}d {hours}h"
+        elif hours > 0:
+            return f"{hours}h {minutes}m"
+        else:
+            return f"{minutes}m"
+    except Exception:
+        return "Unknown"
 
 
 def generate_payment_id():
@@ -497,6 +595,66 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # ⚡ Check active subscription
+        sub = get_active_subscription(user_id)
+        if sub:
+            time_left = format_time_remaining(sub["expires_at"])
+            await query.answer(f"✅ Access valid! {time_left} remaining", show_alert=False)
+
+            try:
+                vid = VIDEOS.get(game)
+                if vid and not vid.startswith("PLACEHOLDER"):
+                    try:
+                        await context.bot.send_video(
+                            chat_id=user_id, video=vid,
+                            caption=f"🎬 <b>{game}</b> — Steps Video",
+                            parse_mode="HTML",
+                        )
+                    except Exception as e:
+                        logger.warning(f"sub video fail: {e}")
+
+                vip_prefix = (
+                    f"<b>💎 VIP ACCESS — {sub['plan_label']}</b>\n"
+                    f"⏳ Valid for: <b>{time_left}</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                )
+                await context.bot.send_document(
+                    chat_id=user_id,
+                    document=PAID_FILES[game],
+                    caption=get_pak_caption(game, prefix=vip_prefix),
+                    parse_mode="HTML",
+                )
+
+                sub_key = sub.get("key")
+                if sub_key:
+                    await context.bot.send_message(
+                        chat_id=user_id,
+                        text=(
+                            f"🔑 <b>Your Key:</b> <code>{sub_key}</code>\n"
+                            f"⏳ Valid for: <b>{time_left}</b>"
+                        ),
+                        parse_mode="HTML",
+                    )
+
+                await safe_edit_or_send(
+                    query,
+                    f"✅ <b>VIP File Sent</b>\n\n"
+                    f"🎮 <b>{game}</b>\n"
+                    f"📅 {sub['plan_label']}\n"
+                    f"⏳ Remaining: <b>{time_left}</b>",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("🔙 Back", callback_data="back_main")
+                    ]]),
+                )
+            except Exception as e:
+                logger.error(f"sub delivery error: {e}")
+                await safe_edit_or_send(
+                    query,
+                    f"❌ Error: <code>{str(e)[:150]}</code>",
+                )
+            return
+
+        # No subscription → show plans
         await safe_edit_or_send(
             query,
             f"💎 <b>Paid Server for {game}</b>\n\n"
@@ -560,14 +718,21 @@ async def handle_admin_action(query, context, user_id, data):
         payment["key_sent"] = True
         save_payments()
 
+        # ⚡ Create subscription
+        create_subscription(buyer_id, payment["plan_key"], plan["label"], key_value=auto_key)
+
         await query.answer("✅ Approved!")
         try:
             await query.edit_message_reply_markup(reply_markup=None)
         except Exception:
             pass
+
+        time_left = format_time_remaining(subscriptions[str(buyer_id)]["expires_at"])
+
         await query.message.reply_text(
             f"✅ Payment <code>{payment_id}</code> approved\n"
             f"🔑 Key: <code>{auto_key}</code>\n"
+            f"⏳ Subscription: <b>{plan['label']}</b> ({time_left})\n"
             f"📤 Delivering...",
             parse_mode="HTML",
         )
@@ -594,6 +759,7 @@ async def handle_admin_action(query, context, user_id, data):
                 vip_prefix = (
                     f"<b>💎 VIP CORE — {plan['label']}</b>\n"
                     f"🆔 <code>{payment_id}</code>\n"
+                    f"⏳ Valid for: <b>{time_left}</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n\n"
                 )
                 await context.bot.send_document(
@@ -616,9 +782,11 @@ async def handle_admin_action(query, context, user_id, data):
                     f"🆔 <code>{payment_id}</code>\n"
                     f"🎮 {game}\n"
                     f"📅 {plan['label']}\n"
-                    f"💰 ₹{plan['amount']}\n\n"
+                    f"💰 ₹{plan['amount']}\n"
+                    f"⏳ Valid for: <b>{time_left}</b>\n\n"
                     f"🔐 <b>Your Key:</b>\n"
                     f"<code>{auto_key}</code>\n\n"
+                    f"✨ Ab aap <b>sabhi games</b> ke paid files access kar sakte hain!\n"
                     f"📌 Key save kar lo!",
                 ),
                 parse_mode="HTML",
@@ -631,7 +799,7 @@ async def handle_admin_action(query, context, user_id, data):
             f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}",
         )
 
-    else:  # reject
+    else:
         payment["status"] = "rejected"
         save_payments()
 
@@ -722,7 +890,8 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🆔 Payment ID: <code>{payment_id}</code>\n"
         f"🎮 {game} — {plan['label']}\n"
         f"💰 ₹{plan['amount']}\n\n"
-        f"⏳ Admin verify karega. Approve hone pe file + video + key milega.",
+        f"⏳ Admin verify karega. Approve hone pe file + video + key milega.\n"
+        f"✨ Ek baar payment = <b>sabhi games</b> access!",
         parse_mode="HTML",
     )
 
@@ -795,21 +964,37 @@ async def cmd_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+    text = ""
+
+    sub = get_active_subscription(user_id)
+    if sub:
+        time_left = format_time_remaining(sub["expires_at"])
+        text += (
+            f"🎁 <b>Active Subscription</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"📅 Plan: <b>{sub['plan_label']}</b>\n"
+            f"⏳ Remaining: <b>{time_left}</b>\n"
+            f"🔐 Key: <code>{sub.get('key', 'N/A')}</code>\n\n"
+        )
+
     user_payments = [
         (pid, p) for pid, p in payments.items()
         if p["user_id"] == user_id and p["status"] == "approved"
     ]
-    if not user_payments:
+
+    if not user_payments and not sub:
         await update.message.reply_text("❌ Aapki koi approved payment nahi hai.")
         return
 
-    text = "🔑 <b>Your Keys:</b>\n\n"
-    for pid, p in user_payments:
-        text += (
-            f"🆔 <code>{pid}</code> — {p['game']}\n"
-            f"📅 {p['plan_label']}\n"
-            f"🔐 <code>{p.get('key', 'N/A')}</code>\n\n"
-        )
+    if user_payments:
+        text += "🔑 <b>Your Payments:</b>\n\n"
+        for pid, p in user_payments:
+            text += (
+                f"🆔 <code>{pid}</code> — {p['game']}\n"
+                f"📅 {p['plan_label']}\n"
+                f"🔐 <code>{p.get('key', 'N/A')}</code>\n\n"
+            )
+
     await update.message.reply_text(text, parse_mode="HTML")
 
 
@@ -902,8 +1087,12 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if ADMIN_ID and user_id != ADMIN_ID:
         return
 
+    active_subs = sum(1 for s in subscriptions.values()
+                      if datetime.fromisoformat(s["expires_at"]) > datetime.now())
+
     await update.message.reply_text(
-        f"👥 <b>Total Registered Users:</b> <code>{len(all_users)}</code>",
+        f"👥 <b>Total Registered Users:</b> <code>{len(all_users)}</code>\n"
+        f"🎁 <b>Active Subscriptions:</b> <code>{active_subs}</code>",
         parse_mode="HTML"
     )
 
@@ -995,13 +1184,18 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     save_payments()
 
+    # ⚡ Create subscription
+    create_subscription(target_id, plan_key, plan["label"], key_value=auto_key)
+    time_left = format_time_remaining(subscriptions[str(target_id)]["expires_at"])
+
     await update.message.reply_text(
         f"✅ <b>Access Granted!</b>\n\n"
         f"👤 User: <code>{target_id}</code>\n"
         f"🎮 Game: <b>{game}</b>\n"
         f"📅 Plan: <b>{plan['label']}</b>\n"
         f"🆔 Payment ID: <code>{payment_id}</code>\n"
-        f"🔑 Key: <code>{auto_key}</code>\n\n"
+        f"🔑 Key: <code>{auto_key}</code>\n"
+        f"⏳ Valid for: <b>{time_left}</b>\n\n"
         f"📤 Delivering to user...",
         parse_mode="HTML"
     )
@@ -1026,6 +1220,7 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
             vip_prefix = (
                 f"<b>🎁 BONUS ACCESS — {plan['label']}</b>\n"
                 f"🆔 <code>{payment_id}</code>\n"
+                f"⏳ Valid for: <b>{time_left}</b>\n"
                 f"━━━━━━━━━━━━━━━━━━\n\n"
             )
             await context.bot.send_document(
@@ -1046,9 +1241,11 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"━━━━━━━━━━━━━━━━━━\n\n"
                 f"🆔 <code>{payment_id}</code>\n"
                 f"🎮 {game}\n"
-                f"📅 {plan['label']}\n\n"
+                f"📅 {plan['label']}\n"
+                f"⏳ Valid for: <b>{time_left}</b>\n\n"
                 f"🔐 <b>Your Key:</b>\n"
                 f"<code>{auto_key}</code>\n\n"
+                f"✨ Ab aap <b>sabhi games</b> ke paid files access kar sakte hain!\n"
                 f"📌 Key save kar lo!",
             ),
             parse_mode="HTML",
@@ -1072,9 +1269,34 @@ async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(parts) < 2:
         await update.message.reply_text(
             "Usage: <code>/revoke &lt;payment_id&gt;</code>\n"
-            "Example: <code>/revoke P0001</code>",
+            "Example: <code>/revoke P0001</code>\n\n"
+            "Ya user ID se: <code>/revoke user &lt;user_id&gt;</code>",
             parse_mode="HTML"
         )
+        return
+
+    # Support /revoke user <user_id>
+    if parts[1].lower() == "user" and len(parts) >= 3:
+        try:
+            uid = int(parts[2])
+        except ValueError:
+            await update.message.reply_text("❌ Invalid user ID")
+            return
+
+        if str(uid) in subscriptions:
+            del subscriptions[str(uid)]
+            save_subscriptions()
+            await update.message.reply_text(f"✅ Subscription removed for <code>{uid}</code>", parse_mode="HTML")
+            try:
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text="❌ <b>Your VIP Access Revoked</b>\n\nAdmin se contact karein.",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        else:
+            await update.message.reply_text(f"❌ No active subscription for {uid}")
         return
 
     payment_id = parts[1].strip().upper()
@@ -1090,6 +1312,12 @@ async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     payment["status"] = "revoked"
     save_payments()
+
+    # ⚡ Remove subscription
+    if str(payment["user_id"]) in subscriptions:
+        del subscriptions[str(payment["user_id"])]
+        save_subscriptions()
+        logger.info(f"Subscription removed for {payment['user_id']}")
 
     await update.message.reply_text(
         f"✅ Revoked: <code>{payment_id}</code>\n"
@@ -1131,9 +1359,42 @@ async def cmd_granted(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     text = "🎁 <b>Granted Access:</b>\n\n"
     for pid, p in granted:
+        sub = subscriptions.get(str(p["user_id"]))
+        status = "✅ Active" if sub else "❌ Expired"
+        time_left = format_time_remaining(sub["expires_at"]) if sub else "-"
         text += (
             f"<code>{pid}</code> — @{p['username']} (<code>{p['user_id']}</code>)\n"
-            f"  {p['game']} / {p['plan_label']}\n\n"
+            f"  {p['game']} / {p['plan_label']} / {status} ({time_left})\n\n"
+        )
+    await update.message.reply_text(text, parse_mode="HTML")
+
+
+# ---------------- /subs (List Active Subscriptions) ----------------
+async def cmd_subs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    active = []
+    for uid, sub in subscriptions.items():
+        try:
+            expires = datetime.fromisoformat(sub["expires_at"])
+            if expires > datetime.now():
+                active.append((uid, sub))
+        except Exception:
+            pass
+
+    if not active:
+        await update.message.reply_text("✅ Koi active subscription nahi hai")
+        return
+
+    text = "🎁 <b>Active Subscriptions:</b>\n\n"
+    for uid, sub in active:
+        time_left = format_time_remaining(sub["expires_at"])
+        text += (
+            f"👤 <code>{uid}</code>\n"
+            f"  📅 {sub['plan_label']} — ⏳ {time_left}\n"
+            f"  🔐 <code>{sub.get('key', 'N/A')}</code>\n\n"
         )
     await update.message.reply_text(text, parse_mode="HTML")
 
@@ -1168,34 +1429,29 @@ async def capture_file_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------------- BOT COMMAND MENU ----------------
 async def setup_commands(app):
-    """Telegram slash-command menu set karo."""
     from telegram import BotCommand, BotCommandScopeChat, BotCommandScopeDefault
 
-    # 👤 Regular users ke liye
     user_commands = [
         BotCommand("start", "Bot start karein"),
-        BotCommand("mykey", "Apni keys dekhein"),
+        BotCommand("mykey", "Apni subscription aur keys dekhein"),
     ]
 
-    # 👑 Admin ke liye (sab commands)
     admin_commands = [
         BotCommand("start", "Bot start karein"),
-        BotCommand("mykey", "Apni keys dekhein"),
+        BotCommand("mykey", "Apni subscription aur keys"),
         BotCommand("key", "Manual key bhejo — /key P0001 ABCD"),
         BotCommand("pending", "Pending payments dekho"),
         BotCommand("alert", "Broadcast — /alert message"),
-        BotCommand("users", "Total users count"),
-        BotCommand("save", "File/Video ID capture karo"),
+        BotCommand("users", "Users aur subs count"),
+        BotCommand("save", "File/Video ID capture"),
         BotCommand("grant", "Paid access do — /grant ID GAME PLAN"),
-        BotCommand("revoke", "Access wapas lo — /revoke P0001"),
+        BotCommand("revoke", "Access revoke karo — /revoke P0001"),
         BotCommand("granted", "Granted users list"),
+        BotCommand("subs", "Active subscriptions list"),
     ]
 
     try:
-        await app.bot.set_my_commands(
-            user_commands,
-            scope=BotCommandScopeDefault()
-        )
+        await app.bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
         logger.info(f"✅ {len(user_commands)} user commands set")
 
         if ADMIN_ID:
@@ -1206,7 +1462,7 @@ async def setup_commands(app):
             logger.info(f"✅ {len(admin_commands)} admin commands set for {ADMIN_ID}")
     except Exception as e:
         logger.error(f"set_my_commands failed: {e}")
-        
+
 
 # ---------------- MAIN ----------------
 def main():
@@ -1226,6 +1482,7 @@ def main():
     app.add_handler(CommandHandler("grant", cmd_grant))
     app.add_handler(CommandHandler("revoke", cmd_revoke))
     app.add_handler(CommandHandler("granted", cmd_granted))
+    app.add_handler(CommandHandler("subs", cmd_subs))
     app.add_handler(CallbackQueryHandler(button_handler))
 
     app.add_handler(MessageHandler(
