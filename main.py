@@ -29,6 +29,7 @@ SHADOW_CHAT_LINK    = os.getenv("SHADOW_CHAT_LINK", "https://t.me/")
 FEEDBACK_CHANNEL    = os.getenv("FEEDBACK_CHANNEL")
 
 WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
+ALERT_VOICE_FILE_ID   = os.getenv("ALERT_VOICE_FILE_ID", "")
 
 
 # ---------------- FILES ----------------
@@ -165,6 +166,51 @@ def save_users():
 all_users = load_users()
 
 
+# ---------------- ALERT VOICE STORAGE ----------------
+ALERT_VOICE_FILE = "alert_voice.json"
+
+def load_alert_voice():
+    try:
+        if os.path.exists(ALERT_VOICE_FILE):
+            with open(ALERT_VOICE_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load alert voice: {e}")
+    return {}
+
+def save_alert_voice():
+    try:
+        with open(ALERT_VOICE_FILE, "w") as f:
+            json.dump(alert_voice, f)
+    except Exception as e:
+        logger.error(f"save alert voice: {e}")
+
+alert_voice = load_alert_voice()
+
+# Voice chance (0-100) — default 50%
+if "chance" not in alert_voice:
+    alert_voice["chance"] = 50
+    save_alert_voice()
+
+def should_send_voice():
+    """Random decide — voice bhejna hai ya nahi."""
+    chance = alert_voice.get("chance", 50)
+    if chance <= 0:
+        return False
+    if chance >= 100:
+        return True
+    return secrets.randbelow(100) < chance
+
+def get_alert_voice_id():
+    """Current voice file_id — runtime override, ya .env fallback"""
+    runtime = alert_voice.get("file_id")
+    if runtime and not runtime.startswith("PLACEHOLDER"):
+        return runtime
+    if ALERT_VOICE_FILE_ID and not ALERT_VOICE_FILE_ID.startswith("PLACEHOLDER"):
+        return ALERT_VOICE_FILE_ID
+    return None
+
+
 # ---------------- SUBSCRIPTION STORAGE ----------------
 SUBSCRIPTIONS_FILE = "subscriptions.json"
 
@@ -198,7 +244,6 @@ subscriptions = load_subscriptions()
 
 
 def get_active_subscription(user_id):
-    """Check agar user ki subscription valid hai."""
     sub = subscriptions.get(str(user_id))
     if not sub:
         return None
@@ -215,7 +260,6 @@ def get_active_subscription(user_id):
 
 
 def create_subscription(user_id, plan_key, plan_label, key_value=None):
-    """User ke liye naya subscription banao (ya extend karo)."""
     duration = PLAN_DURATIONS.get(plan_key, 0)
     if duration <= 0:
         logger.warning(f"Unknown plan: {plan_key}")
@@ -248,7 +292,6 @@ def create_subscription(user_id, plan_key, plan_label, key_value=None):
 
 
 def format_time_remaining(expires_at_str):
-    """Human-readable time remaining."""
     try:
         expires = datetime.fromisoformat(expires_at_str)
         delta = expires - datetime.now()
@@ -595,7 +638,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        # ⚡ Check active subscription
         sub = get_active_subscription(user_id)
         if sub:
             time_left = format_time_remaining(sub["expires_at"])
@@ -654,7 +696,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
             return
 
-        # No subscription → show plans
         await safe_edit_or_send(
             query,
             f"💎 <b>Paid Server for {game}</b>\n\n"
@@ -718,7 +759,6 @@ async def handle_admin_action(query, context, user_id, data):
         payment["key_sent"] = True
         save_payments()
 
-        # ⚡ Create subscription
         create_subscription(buyer_id, payment["plan_key"], plan["label"], key_value=auto_key)
 
         await query.answer("✅ Approved!")
@@ -739,7 +779,6 @@ async def handle_admin_action(query, context, user_id, data):
 
         delivered = []
 
-        # 1. Video
         vid = VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
@@ -752,7 +791,6 @@ async def handle_admin_action(query, context, user_id, data):
             except Exception as e:
                 logger.error(f"video delivery: {e}")
 
-        # 2. File
         file_id = PAID_FILES.get(game)
         if file_id and not file_id.startswith("PLACEHOLDER"):
             try:
@@ -772,7 +810,6 @@ async def handle_admin_action(query, context, user_id, data):
             except Exception as e:
                 logger.error(f"file delivery: {e}")
 
-        # 3. Key
         try:
             await context.bot.send_message(
                 chat_id=buyer_id,
@@ -1000,6 +1037,7 @@ async def cmd_mykey(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------------- /alert (Broadcast) ----------------
 async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin alert mail sab users ko bheje — voice + text with random chance."""
     user_id = update.effective_user.id
 
     if ADMIN_ID and user_id != ADMIN_ID:
@@ -1010,12 +1048,20 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
     parts = text.split(None, 1)
 
     if len(parts) < 2 or not parts[1].strip():
+        voice_id = get_alert_voice_id()
+        voice_status = "✅ Set" if voice_id else "❌ Not set"
+        chance = alert_voice.get("chance", 50)
         await update.message.reply_text(
-            "📢 <b>Alert Mail Bhejo</b>\n\n"
-            "Usage:\n"
-            "<code>/alert &lt;your message&gt;</code>\n\n"
-            "Example:\n"
-            "<code>/alert Server maintenance 10 PM se 11 PM tak!</code>",
+            f"📢 <b>Alert Mail Bhejo</b>\n\n"
+            f"Usage:\n"
+            f"<code>/alert &lt;your message&gt;</code>\n\n"
+            f"🎤 <b>Voice:</b> {voice_status}\n"
+            f"🎲 <b>Voice chance:</b> {chance}%\n\n"
+            f"• Voice set: voice note bhejo caption <code>/savealertvoice</code>\n"
+            f"• Voice remove: <code>/removealertvoice</code>\n"
+            f"• Chance set: <code>/voicechance &lt;0-100&gt;</code>\n\n"
+            f"Example:\n"
+            f"<code>/alert Server maintenance 10 PM se 11 PM tak!</code>",
             parse_mode="HTML"
         )
         return
@@ -1029,14 +1075,29 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    voice_id = get_alert_voice_id()
+    chance = alert_voice.get("chance", 50)
+
+    # 🎲 Random decision
+    if voice_id and should_send_voice():
+        has_voice = True
+        delivery_mode = f"🎤 Voice + 📝 Text ({chance}% chance)"
+    else:
+        has_voice = False
+        if voice_id:
+            delivery_mode = f"📝 Text only (voice rolled out — {chance}% chance)"
+        else:
+            delivery_mode = "📝 Text only (voice not set)"
+
     confirm = await update.message.reply_text(
-        f"📤 <b>Sending alert to {len(all_users)} users...</b>\n\n"
+        f"📤 <b>Sending alert to {len(all_users)} users...</b>\n"
+        f"Mode: {delivery_mode}\n\n"
         f"⏳ Please wait, yeh thoda time lega.",
         parse_mode="HTML"
     )
 
     timestamp = datetime.now().strftime("%d %b %Y, %I:%M %p")
-    alert_body = (
+    full_text = (
         f"🚨 <b>ALERT MAIL</b> 🚨\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"{alert_msg}\n\n"
@@ -1044,6 +1105,7 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"📢 <b>VIP CORE Official</b>\n"
         f"🕐 {timestamp}"
     )
+    voice_short_caption = f"🚨 ALERT MAIL — 🕐 {timestamp}"
 
     success = 0
     failed = 0
@@ -1051,11 +1113,33 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     for uid in list(all_users):
         try:
-            await context.bot.send_message(
-                chat_id=uid,
-                text=alert_body,
-                parse_mode="HTML",
-            )
+            if has_voice and len(full_text) <= 1024:
+                await context.bot.send_voice(
+                    chat_id=uid,
+                    voice=voice_id,
+                    caption=full_text,
+                    parse_mode="HTML",
+                )
+            elif has_voice:
+                try:
+                    await context.bot.send_voice(
+                        chat_id=uid,
+                        voice=voice_id,
+                        caption=voice_short_caption,
+                    )
+                except Exception as ve:
+                    logger.warning(f"Voice failed for {uid}: {ve}")
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=full_text,
+                    parse_mode="HTML",
+                )
+            else:
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=full_text,
+                    parse_mode="HTML",
+                )
             success += 1
         except Exception as e:
             err = str(e).lower()
@@ -1065,8 +1149,9 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
             failed += 1
             logger.warning(f"Alert failed for {uid}: {e}")
 
+        delay = 2 if has_voice else 1
         if success % 30 == 0 and success > 0:
-            await asyncio.sleep(1)
+            await asyncio.sleep(delay)
 
     if blocked:
         save_users()
@@ -1076,7 +1161,8 @@ async def cmd_alert(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"📤 Success: <b>{success}</b>\n"
         f"❌ Failed: <b>{failed}</b>\n"
         f"🚫 Blocked/Cleanup: <b>{len(blocked)}</b>\n"
-        f"👥 Total Users: <b>{len(all_users)}</b>\n\n"
+        f"👥 Total Users: <b>{len(all_users)}</b>\n"
+        f"🎤 Voice: {'✅ Yes' if has_voice else '❌ No'}\n\n"
         f"📝 <b>Message:</b>\n<i>{alert_msg[:200]}</i>",
         parse_mode="HTML"
     )
@@ -1093,6 +1179,111 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         f"👥 <b>Total Registered Users:</b> <code>{len(all_users)}</code>\n"
         f"🎁 <b>Active Subscriptions:</b> <code>{active_subs}</code>",
+        parse_mode="HTML"
+    )
+
+
+# ---------------- /savealertvoice ----------------
+async def cmd_save_alert_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    msg = update.message
+    target = msg.reply_to_message if msg.reply_to_message else msg
+
+    voice_obj = target.voice or target.audio
+    if not voice_obj:
+        await msg.reply_text(
+            "❌ <b>Voice Note Bhejo</b>\n\n"
+            "Do tarike:\n"
+            "1️⃣ Voice note bhejo caption <code>/savealertvoice</code> ke saath\n"
+            "2️⃣ Voice note pe reply karke <code>/savealertvoice</code> bhejo",
+            parse_mode="HTML"
+        )
+        return
+
+    duration = getattr(voice_obj, "duration", 0)
+    file_id = voice_obj.file_id
+
+    alert_voice["file_id"] = file_id
+    save_alert_voice()
+
+    await msg.reply_text(
+        f"✅ <b>Alert Voice Saved!</b>\n\n"
+        f"📊 Duration: {duration}s\n"
+        f"🔑 <code>{file_id}</code>\n\n"
+        f"✨ Ab <code>/alert &lt;message&gt;</code> bhejne pe voice + text dono jayega!",
+        parse_mode="HTML"
+    )
+
+
+# ---------------- /removealertvoice ----------------
+async def cmd_remove_alert_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    alert_voice["file_id"] = None
+    save_alert_voice()
+
+    await update.message.reply_text(
+        "✅ Alert voice removed!\n"
+        "Ab alerts sirf text mein jayenge."
+    )
+
+
+# ---------------- /voicechance ----------------
+async def cmd_voice_chance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID:
+        return
+
+    parts = update.message.text.split()
+    current = alert_voice.get("chance", 50)
+
+    if len(parts) < 2:
+        await update.message.reply_text(
+            f"🎲 <b>Alert Voice Chance</b>\n\n"
+            f"Current: <b>{current}%</b>\n"
+            f"→ Har alert pe {current}% chance voice jayega\n\n"
+            f"<b>Change karne ke liye:</b>\n"
+            f"<code>/voicechance &lt;0-100&gt;</code>\n\n"
+            f"Examples:\n"
+            f"• <code>/voicechance 100</code> → Hamesha voice\n"
+            f"• <code>/voicechance 50</code> → 50% chance (default)\n"
+            f"• <code>/voicechance 30</code> → 30% chance\n"
+            f"• <code>/voicechance 0</code> → Voice hamesha OFF",
+            parse_mode="HTML"
+        )
+        return
+
+    try:
+        new_chance = int(parts[1])
+        if not 0 <= new_chance <= 100:
+            raise ValueError()
+    except ValueError:
+        await update.message.reply_text(
+            "❌ Invalid number. 0 se 100 ke beech likho.\n"
+            "Example: <code>/voicechance 50</code>",
+            parse_mode="HTML"
+        )
+        return
+
+    alert_voice["chance"] = new_chance
+    save_alert_voice()
+
+    if new_chance == 0:
+        mode = "Voice hamesha OFF 🔇"
+    elif new_chance == 100:
+        mode = "Voice hamesha ON 🔊"
+    else:
+        mode = f"{new_chance}% chance voice 🎲"
+
+    await update.message.reply_text(
+        f"✅ <b>Voice chance updated!</b>\n\n"
+        f"🎲 New setting: <b>{new_chance}%</b>\n"
+        f"📢 {mode}",
         parse_mode="HTML"
     )
 
@@ -1184,7 +1375,6 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     save_payments()
 
-    # ⚡ Create subscription
     create_subscription(target_id, plan_key, plan["label"], key_value=auto_key)
     time_left = format_time_remaining(subscriptions[str(target_id)]["expires_at"])
 
@@ -1275,7 +1465,6 @@ async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Support /revoke user <user_id>
     if parts[1].lower() == "user" and len(parts) >= 3:
         try:
             uid = int(parts[2])
@@ -1313,7 +1502,6 @@ async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
     payment["status"] = "revoked"
     save_payments()
 
-    # ⚡ Remove subscription
     if str(payment["user_id"]) in subscriptions:
         del subscriptions[str(payment["user_id"])]
         save_subscriptions()
@@ -1444,6 +1632,9 @@ async def setup_commands(app):
         BotCommand("alert", "Broadcast — /alert message"),
         BotCommand("users", "Users aur subs count"),
         BotCommand("save", "File/Video ID capture"),
+        BotCommand("savealertvoice", "Alert voice save karo"),
+        BotCommand("removealertvoice", "Alert voice remove karo"),
+        BotCommand("voicechance", "Alert voice chance — 0-100%"),
         BotCommand("grant", "Paid access do — /grant ID GAME PLAN"),
         BotCommand("revoke", "Access revoke karo — /revoke P0001"),
         BotCommand("granted", "Granted users list"),
@@ -1479,6 +1670,9 @@ def main():
     app.add_handler(CommandHandler("mykey", cmd_mykey))
     app.add_handler(CommandHandler("alert", cmd_alert))
     app.add_handler(CommandHandler("users", cmd_users))
+    app.add_handler(CommandHandler("savealertvoice", cmd_save_alert_voice))
+    app.add_handler(CommandHandler("removealertvoice", cmd_remove_alert_voice))
+    app.add_handler(CommandHandler("voicechance", cmd_voice_chance))
     app.add_handler(CommandHandler("grant", cmd_grant))
     app.add_handler(CommandHandler("revoke", cmd_revoke))
     app.add_handler(CommandHandler("granted", cmd_granted))
@@ -1489,6 +1683,12 @@ def main():
         (filters.Document.ALL | filters.VIDEO | filters.PHOTO) &
         filters.CaptionRegex(r"(?i)^/save"),
         capture_file_id,
+    ))
+
+    app.add_handler(MessageHandler(
+        (filters.VOICE | filters.AUDIO) &
+        filters.CaptionRegex(r"(?i)^/savealertvoice"),
+        cmd_save_alert_voice,
     ))
 
     app.add_handler(MessageHandler(
