@@ -36,7 +36,6 @@ WELCOME_PHOTO_FILE_ID = os.getenv("WELCOME_PHOTO_FILE_ID", "")
 # ---------------- FILES ----------------
 FREE_FILES = {
     "BGMI": "BQACAgUAAxkBAAMfax5NFfi-aQqzvKVl2rCxYOgF6tcAAmQmAAIxcflUgENteawKikw9BA",
-    "BGMI_AIR": "BQACAgUAAxkBAAPLax_6rOl6dv1k7IyHSJfy9ZqyEu0AAi8kAAKG0QABVd-ITazwykGgPQQ",
     "PUBG_GLOBAL": "BQACAgUAAxkBAAMsax5R3-7QQtHBIH2N66cSmmldY6cAAnUmAAIxcflUFO4aNhcpihc9BA",
     "BGMI_KR": "BQACAgUAAxkBAAMwax5ShTlAbYz_9VwywyjA-1PcimoAAnsmAAIxcflUKwGDpjDUu1U9BA",
 }
