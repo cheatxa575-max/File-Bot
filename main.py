@@ -1763,7 +1763,7 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_msg = update.message.reply_to_message
     if reply_msg and reply_msg.from_user:
         if len(parts) < 3:
-            await update.message.reply_text("Usage: /grant <GAME> <PLAN> (reply) ya /grant <ID> <GAME> <PLAN>", parse_mode="HTML")
+            await update.message.reply_text("Usage: /grant &lt;GAME&gt; &lt;PLAN&gt; (reply) ya /grant &lt;ID&gt; &lt;GAME&gt; &lt;PLAN&gt;", parse_mode="HTML")
             return
         target_id = reply_msg.from_user.id
         target_username = reply_msg.from_user.username or reply_msg.from_user.first_name or str(target_id)
@@ -1771,7 +1771,7 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
         plan_key = parts[2].lower()
     else:
         if len(parts) < 4:
-            await update.message.reply_text("Usage: /grant <USER_ID> <GAME> <PLAN>", parse_mode="HTML")
+            await update.message.reply_text("Usage: /grant &lt;USER_ID&gt; &lt;GAME&gt; &lt;PLAN&gt;", parse_mode="HTML")
             return
         try:
             target_id = int(parts[1])
