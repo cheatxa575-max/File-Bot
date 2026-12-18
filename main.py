@@ -191,6 +191,7 @@ coupons = load_coupons()  # { "SAVE20": {"discount": 20, "uses_left": 100, "crea
 
 # ---------------- REFERRAL STORAGE ----------------
 REFERRALS_FILE = "referrals.json"
+REFERRAL_REWARD_RUPEES = 20
 
 def load_referrals():
     try:
@@ -218,10 +219,13 @@ def get_or_create_referral(user_id):
         referrals[uid] = {
             "code": code,
             "referred_users": [],
-            "discount_balance": 0,
+            "wallet_balance": 0,
             "created_at": datetime.now().isoformat(),
         }
-        save_referrals()
+    # Migrate old records without treating legacy percentage discounts as rupees.
+    referrals[uid].setdefault("referred_users", [])
+    referrals[uid].setdefault("wallet_balance", 0)
+    save_referrals()
     return referrals[uid]
 
 def find_referrer_by_code(code):
@@ -589,26 +593,50 @@ def generate_key(game, plan_key):
 
 # ---------------- MEMBERSHIP CHECK ----------------
 async def is_member(user_id, context):
-    channels = [
-        ("main",     FORCE_CHANNEL),
-        ("shadow",   SHADOW_CHAT_CHANNEL),
-        ("feedback", FEEDBACK_CHANNEL),
-    ]
-    if not any(chat for _, chat in channels):
-        return True
-    for label, chat in channels:
-        if not chat:
-            continue
+    channels = [FORCE_CHANNEL, SHADOW_CHAT_CHANNEL, FEEDBACK_CHANNEL]
+    # All three configured channels are required; missing configuration fails closed.
+    if not all(channels):
+        logger.error("All three membership channels must be configured")
+        return False
+    for chat in channels:
         try:
             member = await context.bot.get_chat_member(chat_id=chat, user_id=user_id)
-            ok = member.status in ('creator', 'administrator', 'member')
-            if not ok and member.status == 'restricted' and getattr(member, 'is_member', False):
+            ok = member.status in ("creator", "administrator", "member")
+            if not ok and member.status == "restricted" and getattr(member, "is_member", False):
                 ok = True
             if not ok:
                 return False
         except Exception as e:
-            logger.error(f"{label} check error: {e}")
+            logger.error(f"membership check error for {chat}: {e}")
             return False
+    return True
+
+
+async def credit_verified_referral(user_id, context):
+    """Credit a referrer once, only after the referred user verifies all channels."""
+    uid = str(user_id)
+    record = referrals.get(uid, {})
+    referrer_id = record.get("referred_by")
+    if not referrer_id or record.get("referral_rewarded"):
+        return False
+    referrer = referrals.get(str(referrer_id))
+    if not referrer or uid in set(map(str, referrer.get("referred_users", []))):
+        record["referral_rewarded"] = True
+        save_referrals()
+        return False
+    if str(referrer_id) == uid:
+        return False
+    referrer.setdefault("referred_users", []).append(uid)
+    referrer["wallet_balance"] = int(referrer.get("wallet_balance", 0)) + REFERRAL_REWARD_RUPEES
+    record["referral_rewarded"] = True
+    save_referrals()
+    try:
+        await context.bot.send_message(
+            chat_id=int(referrer_id),
+            text=f"🎉 Referral verified! ₹{REFERRAL_REWARD_RUPEES} wallet credit added. Your balance: ₹{referrer['wallet_balance']}"
+        )
+    except Exception as e:
+        logger.warning(f"Referral notification failed: {e}")
     return True
 
 
@@ -781,41 +809,28 @@ async def reminder_job(context: ContextTypes.DEFAULT_TYPE):
 # ---------------- /start ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
-
     if is_banned(user_id):
         await update.message.reply_text("🚫 Aapko ban kiya gaya hai.\nAdmin se contact karein.")
         return
 
-    if user_id not in all_users:
+    is_new_user = user_id not in all_users
+    if is_new_user:
         all_users.add(user_id)
         save_users()
 
     get_or_create_referral(user_id)
-
-    # Referral code from /start command?
-    args = context.args
-    if args:
-        ref_code = args[0]
-        ref_uid, ref_data = find_referrer_by_code(ref_code)
+    # Attribute only genuinely new bot users. Existing users cannot claim later.
+    if is_new_user and context.args:
+        ref_uid, _ = find_referrer_by_code(context.args[0])
         if ref_uid and ref_uid != str(user_id):
-            uid_str = str(user_id)
-            # Add user to referrer's list if not already
-            if uid_str not in ref_data["referred_users"]:
-                ref_data["referred_users"].append(uid_str)
-                ref_data["discount_balance"] = ref_data.get("discount_balance", 0) + 10
-                save_referrals()
-                try:
-                    await context.bot.send_message(
-                        chat_id=int(ref_uid),
-                        text=f"🎁 <b>New Referral!</b>\n\n@{update.effective_user.username or user_id} ne aapka code use kiya!\n🎉 +10% discount added to your balance!",
-                        parse_mode="HTML",
-                    )
-                except Exception:
-                    pass
+            referrals[str(user_id)]["referred_by"] = str(ref_uid)
+            save_referrals()
 
     user_context.pop(user_id, None)
     first_name = escape(update.effective_user.first_name or "Dost")
     member = await is_member(user_id, context)
+    if member:
+        await credit_verified_referral(user_id, context)
     await send_welcome(update.message, first_name, member, context)
 
 
@@ -848,6 +863,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # VERIFY
     if data == "verify_join":
         if await is_member(user_id, context):
+            await credit_verified_referral(user_id, context)
             await query.answer("✅ Verified!")
             first_name = query.from_user.first_name or "Dost"
             try:
@@ -919,9 +935,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"━━━━━━━━━━━━━━━━━━\n\n"
             f"🔗 <b>Your Link:</b>\n<code>{link}</code>\n\n"
             f"🎟 <b>Your Code:</b> <code>{ref['code']}</code>\n"
-            f"👥 <b>Referred:</b> {len(ref['referred_users'])} users\n"
-            f"💰 <b>Discount Balance:</b> {ref.get('discount_balance', 0)}%\n\n"
-            f"💡 Har referral pe <b>+10% discount</b> milega!",
+            f"👥 <b>Successful referrals:</b> {len(ref['referred_users'])} users\n"
+            f"💰 <b>Wallet Balance:</b> ₹{ref.get('wallet_balance', 0)}\n\n"
+            f"💡 Har naye user ke teeno channels verify karne par ₹20 milenge. VIP purchase zaroori nahi hai.\n"
+            f"Wallet balance VIP plan ke payment mein use kar sakte hain.",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
         )
         return
@@ -1101,39 +1118,44 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         if not coupon_discount:
             coupon_code = None
-        ref = referrals.get(str(user_id), {})
-        referral_discount = int(ref.get("discount_balance", 0))
-        price = plan["amount"]
-        final_price = price
-        if referral_discount > 0:
-            final_price = max(1, int(final_price * (100 - referral_discount) / 100))
-        if coupon_discount > 0:
-            final_price = max(1, int(final_price * (100 - coupon_discount) / 100))
-
+        ref = get_or_create_referral(user_id)
+        price = int(plan["amount"])
+        after_coupon = max(0, price - (int(price * coupon_discount / 100) if coupon_discount else 0))
+        wallet_used = min(int(ref.get("wallet_balance", 0)), after_coupon)
+        final_price = after_coupon - wallet_used
         user_context[user_id] = {
-            "game": game,
-            "plan_key": plan_key,
-            "coupon_code": coupon_code,
-            "coupon_discount": coupon_discount,
-            "referral_discount": referral_discount,
+            "game": game, "plan_key": plan_key, "coupon_code": coupon_code,
+            "coupon_discount": coupon_discount, "wallet_used": wallet_used,
+            "final_amount": final_price,
         }
-        discount_parts = []
-        if referral_discount:
-            discount_parts.append(f"Referral {referral_discount}%")
-        if coupon_discount:
-            discount_parts.append(f"Coupon {coupon_discount}%")
         price_text = f"₹{final_price}"
-        if discount_parts:
-            price_text += f" <s>(₹{price})</s> 🎁 " + " + ".join(discount_parts)
-
         await query.answer()
         await safe_edit_or_send(
             query,
-            f"💳 <b>{plan['label']}</b> — {price_text}\n"
-            f"🎮 Game: <b>{game}</b>\n\n"
-            f"👇 Payment karein, phir screenshot bhejein:",
+            f"💳 <b>{plan['label']}</b> — ₹{final_price}\n"
+            f"🎮 Game: <b>{game}</b>\n"
+            f"🎁 Wallet used: <b>₹{wallet_used}</b>\n"
+            f"🎟 Coupon discount: <b>{coupon_discount}%</b>\n\n"
+            + ("✅ Wallet covers the full amount. Order admin approval ke liye submit hoga." if final_price == 0 else "👇 Remaining payment karein, phir screenshot bhejein:"),
         )
-        await show_qr(user_id, context)
+        if final_price == 0:
+            payment_id = generate_payment_id()
+            payments[payment_id] = {
+                "user_id": user_id, "username": query.from_user.username or query.from_user.first_name or str(user_id),
+                "game": game, "plan_key": plan_key, "plan_label": plan["label"],
+                "amount": 0, "original_amount": price, "wallet_used": wallet_used,
+                "coupon_code": coupon_code, "status": "pending", "key": None,
+                "key_sent": False, "created_at": datetime.now().isoformat(),
+            }
+            ref["wallet_balance"] = int(ref.get("wallet_balance", 0)) - wallet_used
+            save_referrals(); save_payments(); user_context.pop(user_id, None)
+            if ADMIN_ID:
+                await context.bot.send_message(chat_id=ADMIN_ID,
+                    text=f"🎁 <b>Wallet-only VIP order</b>\nID: <code>{payment_id}</code>\nUser: <code>{user_id}</code>\nGame: {game}\nPlan: {plan['label']}\nWallet used: ₹{wallet_used}",
+                    parse_mode="HTML", reply_markup=admin_action_menu(payment_id))
+            await context.bot.send_message(chat_id=user_id, text=f"✅ Order <code>{payment_id}</code> submitted. Admin approval ke baad VIP access milega.", parse_mode="HTML")
+        else:
+            await show_qr(user_id, context)
         return
 
     # BACK
@@ -1231,6 +1253,12 @@ async def handle_admin_action(query, context, user_id, data):
 
     else:
         payment["status"] = "rejected"
+        wallet_used = int(payment.get("wallet_used", 0))
+        if wallet_used and not payment.get("wallet_refunded"):
+            buyer_ref = get_or_create_referral(buyer_id)
+            buyer_ref["wallet_balance"] = int(buyer_ref.get("wallet_balance", 0)) + wallet_used
+            payment["wallet_refunded"] = True
+            save_referrals()
         save_payments()
         log_admin(user_id, "REJECT", payment_id)
 
@@ -1274,19 +1302,17 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Apply discounts shown when the plan was selected.
-    ref = referrals.get(str(user_id), {})
-    referral_discount = int(ctx.get("referral_discount", 0))
+    ref = get_or_create_referral(user_id)
+    wallet_used = min(int(ctx.get("wallet_used", 0)), int(ref.get("wallet_balance", 0)))
     coupon_code = ctx.get("coupon_code")
     coupon_discount = int(ctx.get("coupon_discount", 0))
-    final_amount = plan["amount"]
-    if referral_discount > 0:
-        final_amount = max(1, int(final_amount * (100 - referral_discount) / 100))
-        ref["discount_balance"] = max(0, int(ref.get("discount_balance", 0)) - referral_discount)
+    final_amount = max(0, int(ctx.get("final_amount", plan["amount"])))
+    if wallet_used:
+        ref["wallet_balance"] = int(ref.get("wallet_balance", 0)) - wallet_used
         save_referrals()
     if coupon_code and coupon_discount > 0:
         coupon = coupons.get(coupon_code)
         if coupon and int(coupon.get("uses_left", 0)) > 0:
-            final_amount = max(1, int(final_amount * (100 - coupon_discount) / 100))
             coupon["uses_left"] = max(0, int(coupon["uses_left"]) - 1)
             save_coupons()
         else:
@@ -1302,8 +1328,8 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "plan_label": plan["label"],
         "amount": final_amount,
         "original_amount": plan["amount"],
-        "discount_applied": referral_discount + coupon_discount,
-        "referral_discount": referral_discount,
+        "discount_applied": coupon_discount,
+        "wallet_used": wallet_used,
         "coupon_code": coupon_code,
         "coupon_discount": coupon_discount,
         "status": "pending",
@@ -1318,12 +1344,9 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.forward_message(chat_id=ADMIN_ID, from_chat_id=user_id, message_id=update.message.message_id)
         except Exception as e:
             logger.error(f"forward screenshot: {e}")
-        total_discount = referral_discount + coupon_discount
-        was_text = f" (was ₹{plan['amount']})" if total_discount > 0 else ""
-        discount_text = (
-            f"🎁 Referral: {referral_discount}% | Coupon: {coupon_discount}%\n"
-            if total_discount > 0 else ""
-        )
+        total_discount = wallet_used > 0 or coupon_discount > 0
+        was_text = f" (was ₹{plan['amount']})" if total_discount else ""
+        discount_text = f"🎁 Wallet used: ₹{wallet_used} | Coupon: {coupon_discount}%\n" if total_discount else ""
         try:
             await context.bot.send_message(
                 chat_id=ADMIN_ID,
@@ -1787,10 +1810,12 @@ async def cmd_referral(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🎁 <b>Refer & Earn</b>\n━━━━━━━━━━━━━━━━━━\n\n"
         f"🔗 <b>Your Link:</b>\n<code>{link}</code>\n\n"
         f"🎟 <b>Your Code:</b> <code>{ref['code']}</code>\n"
-        f"👥 <b>Referred:</b> {len(ref['referred_users'])} users\n"
-        f"💰 <b>Discount Balance:</b> {ref.get('discount_balance', 0)}%\n\n"
-        f"💡 Har referral pe <b>+10% discount</b> milega!",
-        parse_mode="HTML"
+        f"👥 <b>Successful referrals:</b> {len(ref['referred_users'])} users\n"
+        f"💰 <b>Wallet Balance:</b> ₹{ref.get('wallet_balance', 0)}\n\n"
+        f"💡 Har naye user ke teeno channels verify karne par ₹20 milenge. VIP purchase zaroori nahi hai.\n"
+        f"Wallet balance VIP plan ke payment mein use kar sakte hain.",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Main", callback_data="back_main")]])
     )
 
 
