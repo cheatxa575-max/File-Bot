@@ -49,11 +49,22 @@ PAID_FILES = {
     "BGMI_KR":     "BQACAgUAAxkBAAPfayAe_tiDgTpa__BgLc_9YCeF4SIAAlgkAAKG0QABVQ7-6y4KjwO_PQQ",
 }
 
-VIDEOS = {
+# Separate tutorial videos for Public and VIP access.
+# Existing video IDs are kept as PUBLIC tutorial videos.
+PUBLIC_VIDEOS = {
     "BGMI":        "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
     "BGMI_AIR":    "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
     "PUBG_GLOBAL": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
     "BGMI_KR":     "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
+}
+
+# Add each game's separate VIP tutorial video file_id here.
+# Leave empty until the VIP video for that game is supplied.
+VIP_VIDEOS = {
+    "BGMI":        "",
+    "BGMI_AIR":    "",
+    "PUBG_GLOBAL": "",
+    "BGMI_KR":     "",
 }
 
 GAME_TITLES = {
@@ -982,7 +993,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await safe_edit_or_send(query, f"❌ <b>{escape(game)}</b> ki FREE file abhi available nahi hai.")
             return
         try:
-            vid = VIDEOS.get(game)
+            vid = PUBLIC_VIDEOS.get(game)
             if vid and not vid.startswith("PLACEHOLDER"):
                 try:
                     await context.bot.send_video(
@@ -1048,7 +1059,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             time_left = format_time_remaining(sub["expires_at"])
             await query.answer(f"✅ Access valid! {time_left} remaining", show_alert=False)
             try:
-                vid = VIDEOS.get(game)
+                vid = VIP_VIDEOS.get(game)
                 if vid and not vid.startswith("PLACEHOLDER"):
                     try:
                         await context.bot.send_video(chat_id=user_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
@@ -1211,7 +1222,7 @@ async def handle_admin_action(query, context, user_id, data):
 
         delivered = []
 
-        vid = VIDEOS.get(game)
+        vid = VIP_VIDEOS.get(game)
         if vid and not vid.startswith("PLACEHOLDER"):
             try:
                 await context.bot.send_video(chat_id=buyer_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
@@ -2045,7 +2056,7 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     delivered = []
-    vid = VIDEOS.get(game)
+    vid = VIP_VIDEOS.get(game)
     if vid and not vid.startswith("PLACEHOLDER"):
         try:
             await context.bot.send_video(chat_id=target_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
