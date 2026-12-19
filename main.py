@@ -52,8 +52,8 @@ PAID_FILES = {
 # Separate tutorial videos for Public and VIP access.
 # Existing video IDs are kept as PUBLIC tutorial videos.
 PUBLIC_VIDEOS = {
-    "BGMI":        "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
-    "BGMI_AIR":    "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
+    "BGMI":        "BAACAgUAAxkBAAIFpWsmiBcQLO8nOlLHjH79ezke7MQQAALKJAACQ9c5VfAPZK1u2VmwPQQ",
+    "BGMI_AIR":    "BAACAgUAAxkBAAIFpWsmiBcQLO8nOlLHjH79ezke7MQQAALKJAACQ9c5VfAPZK1u2VmwPQQ",
     "PUBG_GLOBAL": "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
     "BGMI_KR":     "BAACAgUAAxkBAANOax5edPpANBHgVX5KBGgGTqeZK6oAAoQmAAIxcflUheQVJJCblCM9BA",
 }
@@ -61,8 +61,8 @@ PUBLIC_VIDEOS = {
 # Add each game's separate VIP tutorial video file_id here.
 # Leave empty until the VIP video for that game is supplied.
 VIP_VIDEOS = {
-    "BGMI":        "",
-    "BGMI_AIR":    "",
+    "BGMI":        "BAACAgUAAyEFAAMBCFP3sQACAmdrJoLY0jLXlSqodMO5eb0HwRWLUQACRCYAAoVeMFUSriu6bny5zj0E",
+    "BGMI_AIR":    "BAACAgUAAyEFAAMBCFP3sQACAmdrJoLY0jLXlSqodMO5eb0HwRWLUQACRCYAAoVeMFUSriu6bny5zj0E",
     "PUBG_GLOBAL": "",
     "BGMI_KR":     "",
 }
