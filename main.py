@@ -62,7 +62,7 @@ PUBLIC_VIDEOS = {
 # Leave empty until the VIP video for that game is supplied.
 VIP_VIDEOS = {
     "BGMI":        "BAACAgUAAyEFAAMBCFP3sQACAmdrJoLY0jLXlSqodMO5eb0HwRWLUQACRCYAAoVeMFUSriu6bny5zj0E",
-    "BGMI_AIR":    "BAACAgUAAyEFAAMBCFP3sQACAmdrJoLY0jLXlSqodMO5eb0HwRWLUQACRCYAAoVeMFUSriu6bny5zj0E",
+    "BGMI_AIR":    "BAACAgUAAxkBAAIF9WsoDnmEY83ORVKVZd3vRFvIxaCdAAIeJQACqrJBVZrWarbnrfJSPQQ",
     "PUBG_GLOBAL": "",
     "BGMI_KR":     "",
 }
