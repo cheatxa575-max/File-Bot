@@ -125,6 +125,18 @@ PAYMENT_PLANS = {
     "p_60d": {"label": "60 Days",  "amount": 699,  "order": 8},
 }
 
+# Manual availability controls: True = customers can buy, False = show OFF.
+# Change these values whenever you want; this does not delete existing subscriptions.
+PLAN_ENABLED = {
+    "p_12h": True,
+    "p_1d": True,
+    "p_3d": True,
+    "p_7d": True,
+    "p_14d": True,
+    "p_30d": True,
+    "p_60d": False,
+}
+
 
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -683,11 +695,15 @@ def server_menu(game):
 def plans_menu(game):
     kb = []
     for key, plan in sorted(PAYMENT_PLANS.items(), key=lambda x: x[1]["order"]):
+        enabled = PLAN_ENABLED.get(key, True)
+        label = (f"{plan['label']} — ₹{plan['amount']}" if enabled
+                 else f"{plan['label']} — OFF")
         kb.append([InlineKeyboardButton(
-            f"{plan['label']} — ₹{plan['amount']}",
-            callback_data=f"plan:{game}:{key}"
+            label,
+            callback_data=(f"plan:{game}:{key}" if enabled else f"planoff:{key}")
         )])
-    kb.append([InlineKeyboardButton("🎟 Coupon Apply", callback_data=f"coupon:{game}")])
+    if any(PLAN_ENABLED.get(key, True) for key in PAYMENT_PLANS):
+        kb.append([InlineKeyboardButton("🎟 Coupon Apply", callback_data=f"coupon:{game}")])
     kb.append([InlineKeyboardButton("🔙 Back", callback_data="back_main")])
     return InlineKeyboardMarkup(kb)
 
@@ -883,6 +899,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_welcome(query.message, first_name, True, context)
         else:
             await query.answer("❌ Aapne saare channels join nahi kiye!\n\n1. Main Channel\n2. Shadow Free Chat\n3. Feedback Channel\n\nSab join karo, phir Verify dabao.", show_alert=True)
+        return
+
+    # Disabled plans are visible as OFF but cannot be selected.
+    if data.startswith("planoff:"):
+        await query.answer("❌ Yeh plan abhi OFF hai.", show_alert=True)
         return
 
     # MORE MENU
@@ -1148,6 +1169,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not plan:
             await query.answer("Invalid plan", show_alert=True)
             return
+        if not PLAN_ENABLED.get(plan_key, True):
+            await query.answer("❌ Yeh plan abhi OFF hai.", show_alert=True)
+            return
         pending = user_context.get(user_id, {})
         coupon_code = pending.get("coupon") if pending.get("action") == "coupon_applied" and pending.get("game") == game else None
         coupon_data = coupons.get(coupon_code, {}) if coupon_code else {}
@@ -1339,6 +1363,9 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     plan_key = ctx["plan_key"]
     plan     = PAYMENT_PLANS.get(plan_key)
     if not plan:
+        return
+    if not PLAN_ENABLED.get(plan_key, True):
+        await update.message.reply_text("❌ Yeh plan ab OFF kar diya gaya hai. Naya plan select karein.")
         return
 
     # Apply discounts shown when the plan was selected.
@@ -2112,6 +2139,100 @@ async def cmd_grant(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"✅ Delivered: {', '.join(delivered) if delivered else '❌ nothing'}")
 
 
+# ---------------- /resetvip ----------------
+async def cmd_resetvip(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Restart a user's VIP duration from now, including after expiry."""
+    admin_id = update.effective_user.id
+    if ADMIN_ID and admin_id != ADMIN_ID:
+        await update.message.reply_text("❌ Sirf admin.")
+        return
+
+    parts = update.message.text.split()
+    if len(parts) not in (3, 4):
+        await update.message.reply_text(
+            "Usage: <code>/resetvip USER_ID GAME [PLAN]</code>\n"
+            "Example: <code>/resetvip 123456789 BGMI p_7d</code>\n"
+            "PLAN optional hai; omit karne par user ka last known plan use hoga.",
+            parse_mode="HTML",
+        )
+        return
+
+    try:
+        target_id = int(parts[1])
+    except ValueError:
+        await update.message.reply_text("❌ Invalid user ID")
+        return
+
+    game = parts[2].upper()
+    if game not in PAID_FILES:
+        await update.message.reply_text(f"❌ Invalid game. Valid: {', '.join(PAID_FILES.keys())}")
+        return
+
+    storage_key = subscription_id(target_id, game)
+    old_sub = subscriptions.get(storage_key, {})
+    plan_key = parts[3].lower() if len(parts) == 4 else old_sub.get("plan_key")
+
+    # If expiry cleanup already removed the old subscription, recover the plan
+    # and key from the user's latest approved payment for this game.
+    related = [pay for pay in payments.values()
+               if str(pay.get("user_id")) == str(target_id)
+               and pay.get("game") == game
+               and pay.get("status") == "approved"]
+    related.sort(key=lambda pay: pay.get("created_at", ""), reverse=True)
+    latest = related[0] if related else {}
+    if not plan_key:
+        plan_key = latest.get("plan_key")
+
+    plan = PAYMENT_PLANS.get(plan_key)
+    if not plan or plan_key not in PLAN_DURATIONS:
+        await update.message.reply_text(
+            "❌ User ka previous plan nahi mila. Plan specify karein, jaise <code>p_7d</code>.",
+            parse_mode="HTML",
+        )
+        return
+
+    duration = PLAN_DURATIONS[plan_key]
+    now = datetime.now()
+    key_value = old_sub.get("key") or latest.get("key") or generate_key(game, plan_key)
+    subscriptions[storage_key] = {
+        "user_id": target_id,
+        "game": game,
+        "plan_key": plan_key,
+        "plan_label": plan["label"],
+        "key": key_value,
+        "started_at": now.isoformat(),
+        "expires_at": (now + timedelta(seconds=duration)).isoformat(),
+        "duration_seconds": duration,
+        "reset_by_admin": admin_id,
+        "reset_at": now.isoformat(),
+    }
+    save_subscriptions()
+    log_admin(admin_id, "RESET_VIP", f"{target_id} → {game} {plan_key}")
+    time_left = format_time_remaining(subscriptions[storage_key]["expires_at"])
+
+    await update.message.reply_text(
+        f"✅ <b>VIP Reset Successful</b>\n\n"
+        f"👤 User: <code>{target_id}</code>\n"
+        f"🎮 Game: <b>{escape(game)}</b>\n"
+        f"📅 Plan: <b>{escape(plan['label'])}</b>\n"
+        f"⏳ New validity: <b>{time_left}</b>\n"
+        f"🔑 Key: <code>{escape(str(key_value))}</code>",
+        parse_mode="HTML",
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text=(f"✅ <b>Your VIP access has been reset by admin.</b>\n\n"
+                  f"🎮 Game: <b>{escape(game)}</b>\n"
+                  f"📅 Plan: <b>{escape(plan['label'])}</b>\n"
+                  f"⏳ New validity: <b>{time_left}</b>\n"
+                  f"🔑 Key: <code>{escape(str(key_value))}</code>"),
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        logger.warning(f"VIP reset notification failed for {target_id}: {e}")
+
+
 # ---------------- /revoke ----------------
 async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE):
     admin_id = update.effective_user.id
@@ -2266,6 +2387,7 @@ async def setup_commands(app):
         BotCommand("masterkey", "🔑 Current master key dekho"),
         BotCommand("delmasterkey", "🗑 Free server master key delete karo"),
         BotCommand("grant", "🎁 Paid access do"),
+        BotCommand("resetvip", "🔄 VIP expiry reset karo"),
         BotCommand("revoke", "❌ Access revoke"),
         BotCommand("granted", "📋 Granted users"),
         BotCommand("subs", "🎁 Active subs"),
@@ -2308,6 +2430,7 @@ def main():
     app.add_handler(CommandHandler("masterkey", cmd_master_key))
     app.add_handler(CommandHandler("delmasterkey", cmd_delete_master_key))
     app.add_handler(CommandHandler("grant", cmd_grant))
+    app.add_handler(CommandHandler("resetvip", cmd_resetvip))
     app.add_handler(CommandHandler("revoke", cmd_revoke))
     app.add_handler(CommandHandler("granted", cmd_granted))
     app.add_handler(CommandHandler("subs", cmd_subs))
