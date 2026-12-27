@@ -653,11 +653,15 @@ async def credit_verified_referral(user_id, context):
 
 # ---------------- KEYBOARDS ----------------
 def game_menu():
+    # Compact home screen layout inspired by the supplied screenshot.
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
-        [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
-        [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
-        [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")],
+        [InlineKeyboardButton("🎮 BGMI", callback_data="game:BGMI"),
+         InlineKeyboardButton("🎮 BGMI AIR", callback_data="game:BGMI_AIR")],
+        [InlineKeyboardButton("🌐 PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
+        [InlineKeyboardButton("🇰🇷 BGMI KR", callback_data="game:BGMI_KR")],
+        [InlineKeyboardButton("🔑 My Key", callback_data="mykey:show"),
+         InlineKeyboardButton("🏠 Home", callback_data="home:main")],
+        [InlineKeyboardButton("🎁 More Options", callback_data="more:menu")],
     ])
 
 def join_menu():
@@ -670,9 +674,10 @@ def join_menu():
 
 def server_menu(game):
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🎁 Public Server (FREE)", callback_data=f"free:{game}")],
-        [InlineKeyboardButton("💎 Paid Server (VIP)", callback_data=f"paid:{game}")],
+        [InlineKeyboardButton("🟢 Public Server (FREE)", callback_data=f"free:{game}")],
+        [InlineKeyboardButton("🔵 Paid Server (VIP)", callback_data=f"paid:{game}")],
         [InlineKeyboardButton("🔙 Back", callback_data="back_main")],
+        [InlineKeyboardButton("🏠 Home", callback_data="home:main")],
     ])
 
 def plans_menu(game):
@@ -732,13 +737,7 @@ async def send_welcome(target, first_name, member_flag, context):
             f"━━━━━━━━━━━━━━━━━━\n"
             f"👇 <b>Apna game select karein:</b>"
         )
-        kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("BGMI", callback_data="game:BGMI")],
-            [InlineKeyboardButton("BGMI AIR", callback_data="game:BGMI_AIR")],
-            [InlineKeyboardButton("PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
-            [InlineKeyboardButton("BGMI KR", callback_data="game:BGMI_KR")],
-            [InlineKeyboardButton("🎁 More Options", callback_data="more:menu")],
-        ])
+        kb = game_menu()
     else:
         text = (
             f"<b>⚠️ RUKO, {first_name}!</b>\n"
@@ -971,6 +970,36 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"⚙️ <b>Build By SecureX Rebrand Automation</b>",
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
         )
+        return
+
+    # HOME button returns to the main game-selection screen.
+    if data == "home:main":
+        await query.answer()
+        await safe_edit_or_send(query, "🏠 <b>Home</b>\n\n👇 Apna game select karein:", reply_markup=game_menu())
+        return
+
+    # MY KEY button shows the user's active game-wise VIP keys.
+    if data == "mykey:show":
+        await query.answer()
+        active = get_all_active_subscriptions(user_id)
+        if not active:
+            text = "❌ Aapki koi active VIP key nahi hai. Har game ka VIP access alag hota hai."
+        else:
+            lines = ["🔐 <b>Your Active Game-wise VIP Keys</b>", "━━━━━━━━━━━━━━━━━━"]
+            for sub in active:
+                time_left = format_time_remaining(sub["expires_at"])
+                game_name = escape(str(sub.get("game", "Unknown")))
+                key_value = escape(str(sub.get("key") or "N/A"))
+                lines.append(
+                    f"\n🎮 <b>{game_name}</b>\n"
+                    f"📅 Plan: <b>{escape(str(sub['plan_label']))}</b>\n"
+                    f"⏳ Remaining: <b>{time_left}</b>\n"
+                    f"🔑 Key: <code>{key_value}</code>"
+                )
+            text = "\n".join(lines)
+        await safe_edit_or_send(query, text, reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔙 Back", callback_data="home:main")]
+        ]))
         return
 
     # GAME SELECTED
