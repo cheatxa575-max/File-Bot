@@ -744,14 +744,15 @@ async def send_welcome(target, first_name, member_flag, context):
         text = (
             f"<b>🎉 Welcome, {first_name}!</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n\n"
-            f"🔥 <b>VIP CORE</b> mein aapka swagat hai!\n\n"
-            f"✨ <i>Yahan milega:</i>\n"
-            f"  💎 Premium Files (Paid + Free)\n"
-            f"  🎬 Step-by-Step Videos\n"
-            f"  🔑 Auto Key Delivery\n"
-            f"  ⚡ Instant Support\n\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"👇 <b>Apna game select karein:</b>"
+            f"👑 <b>Shadow Cheats 𝗣𝗥𝗘𝗠𝗜𝗨𝗠 𝗦𝗘𝗥𝗩𝗜𝗖𝗘𝗦</b>\n\n"
+            f"╭━━━━━━━━━━━━━━━━━━╮\n"
+            f"│ 💎 𝗣𝗿𝗲𝗺𝗶𝘂𝗺 𝗤𝘂𝗮𝗹𝗶𝘁𝘆 𝗙𝗶𝗹𝗲𝘀\n"
+            f"│ 🔥 𝗣𝗮𝗶𝗱 𝗟𝗼𝗮𝗱𝗲𝗿 & 𝗠𝗼𝗱\n"
+            f"│ 🛡️ 𝗦𝗲𝗰𝘂𝗿𝗶𝘁𝘆 𝗙𝗼𝗰𝘂𝘀𝗲𝗱\n"
+            f"│ 💰 𝗕𝗲𝘀𝘁 𝗣𝗿𝗶𝗰𝗲𝘀 + 𝗤𝘂𝗮𝗹𝗶𝘁𝘆\n"
+            f"│ ⚡ 𝗣𝗿𝗲𝗺𝗶𝘂𝗺 𝗦𝗲𝗿𝘃𝗶𝗰𝗲\n"
+            f"╰━━━━━━━━━━━━━━━━━━╯\n\n"
+            f"🛒 <b>𝗦𝗲𝗹𝗲𝗰𝘁 𝗕𝘂𝘆 𝗞𝗲𝘆𝘀 𝗕𝗲𝗹𝗼𝘄 👇</b>"
         )
         kb = game_menu()
     else:
