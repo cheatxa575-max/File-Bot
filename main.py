@@ -675,6 +675,13 @@ def main_menu():
         [InlineKeyboardButton("🎧 HELP & SUPPORT", callback_data="support:start")],
     ])
 
+def service_menu():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("💎 🔥 PAID LOADER / MOD", callback_data="service:loader")],
+        [InlineKeyboardButton("💎 FREE-PAID FILE - OBB - PAKS", callback_data="service:files")],
+        [InlineKeyboardButton("⬅️ BACK TO MAIN MENU", callback_data="home:main")],
+    ])
+
 def game_menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🎮 BGMI", callback_data="game:BGMI"),
@@ -891,7 +898,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Membership gate
-    if data.startswith(("buy:", "game:", "free:", "paid:", "plan:", "coupon:", "account:", "howtobuy:")):
+    if data.startswith(("buy:", "service:", "game:", "free:", "paid:", "plan:", "coupon:", "account:", "howtobuy:")):
         if not await is_member(user_id, context):
             await query.answer("⚠️ Pehle saare channels join karein! /start bhejein.", show_alert=True)
             return
@@ -1004,15 +1011,29 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # BUY NOW -> game selection
+    # BUY NOW -> service selection menu
     if data == "buy:menu":
         await query.answer()
         await safe_edit_or_send(
-            query,
-            "🛍️ <b>BUY NOW</b>\n\n👇 Apna game select karein:",
-            reply_markup=game_menu(),
-        )
-        return
+        query,
+        "🛒 <b>SELECT SERVICE &amp; BUY NOW</b>\n👇",
+        reply_markup=service_menu(),
+    )
+    return
+
+# SERVICE -> game selection
+if data.startswith("service:"):
+    await query.answer()
+    service_type = data.split(":", 1)[1]
+    title = ("💎 🔥 <b>PAID LOADER / MOD</b>"
+             if service_type == "loader"
+             else "💎 <b>FREE-PAID FILE - OBB - PAKS</b>")
+    await safe_edit_or_send(
+        query,
+        f"{title}\n\n👇 <b>Apna game select karein:</b>",
+        reply_markup=game_menu(),
+    )
+    return
 
     # HOME button returns to 4-button main menu
     if data == "home:main":
