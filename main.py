@@ -1560,16 +1560,15 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         discount = coupon["discount"]
         user_context[user_id] = {"action": "coupon_applied", "game": game, "coupon": code}
         await update.message.reply_text(
-            f"✅ <b>Coupon Applied!</b>\\n\\n"
-            f"🎟 Code: <code>{code}</code>\\n"
-            f"💰 Discount: <b>{discount}%</b>\\n\\n"
+            f"✅ <b>Coupon Applied!</b>\n\n"
+            f"🎟 Code: <code>{code}</code>\n"
+            f"💰 Discount: <b>{discount}%</b>\n\n"
             f"Ab neeche button dabakar plan select karein.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton("💎 Choose Plan", callback_data=f"plans:{game}")
             ]]),
         )
-        return
 
     # SUPPORT TICKET
     if action == "support":
