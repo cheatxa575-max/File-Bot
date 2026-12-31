@@ -1021,17 +1021,17 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     return
 
-# SERVICE -> game selection
-if data.startswith("service:"):
-    await query.answer()
-    service_type = data.split(":", 1)[1]
-    title = ("💎 🔥 <b>PAID LOADER / MOD</b>"
-             if service_type == "loader"
-             else "💎 <b>FREE-PAID FILE - OBB - PAKS</b>")
-    await safe_edit_or_send(
-        query,
-        f"{title}\n\n👇 <b>Apna game select karein:</b>",
-        reply_markup=game_menu(),
+    # SERVICE -> game selection
+    if data.startswith("service:"):
+       await query.answer()
+       service_type = data.split(":", 1)[1]
+       title = ("💎 🔥 <b>PAID LOADER / MOD</b>"
+                if service_type == "loader"
+                else "💎 <b>FREE-PAID FILE - OBB - PAKS</b>")
+       await safe_edit_or_send(
+           query,
+           f"{title}\n\n👇 <b>Apna game select karein:</b>",
+           reply_markup=game_menu(),
     )
     return
 
