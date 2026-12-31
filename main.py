@@ -1015,9 +1015,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data == "buy:menu":
         await query.answer()
         await safe_edit_or_send(
-        query,
-        "🛒 <b>SELECT SERVICE &amp; BUY NOW</b>\n👇",
-        reply_markup=service_menu(),
+            query,
+            "🛒 <b>SELECT SERVICE &amp; BUY NOW</b>\n👇",
+            reply_markup=service_menu(),
     )
     return
 
