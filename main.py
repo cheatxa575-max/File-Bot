@@ -688,9 +688,8 @@ def game_menu():
          InlineKeyboardButton("🎮 BGMI AIR", callback_data="game:BGMI_AIR")],
         [InlineKeyboardButton("🌐 PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
         [InlineKeyboardButton("🇰🇷 BGMI KR", callback_data="game:BGMI_KR")],
-        [InlineKeyboardButton("🔑 My Key", callback_data="mykey:show"),
          InlineKeyboardButton("🏠 Home", callback_data="home:main")],
-        [InlineKeyboardButton("🎁 More Options", callback_data="more:menu")],
+        [InlineKeyboardButton("⬅️ BACK TO MAIN MENU", callback_data="home:main")],
     ])
 
 def join_menu():
