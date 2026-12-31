@@ -694,8 +694,6 @@ def game_menu():
     ])
 
 def join_menu():
-
-def join_menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📢 Main Channel", url=CHANNEL_LINK)],
         [InlineKeyboardButton("💬 Shadow Free Chat", url=SHADOW_CHAT_LINK)],
