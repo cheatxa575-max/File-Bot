@@ -684,12 +684,16 @@ def service_menu():
 
 def game_menu():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🎮 BGMI", callback_data="game:BGMI"),
-         InlineKeyboardButton("🎮 BGMI AIR", callback_data="game:BGMI_AIR")],
+        [
+            InlineKeyboardButton("🎮 BGMI", callback_data="game:BGMI"),
+            InlineKeyboardButton("🎮 BGMI AIR", callback_data="game:BGMI_AIR"),
+        ],
         [InlineKeyboardButton("🌐 PUBG GLOBAL", callback_data="game:PUBG_GLOBAL")],
         [InlineKeyboardButton("🇰🇷 BGMI KR", callback_data="game:BGMI_KR")],
-         InlineKeyboardButton("🏠 Home", callback_data="home:main")],
+        [InlineKeyboardButton("🏠 Home", callback_data="home:main")],
     ])
+
+def join_menu():
 
 def join_menu():
     return InlineKeyboardMarkup([
