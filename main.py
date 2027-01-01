@@ -468,6 +468,9 @@ def get_loader_apk_id():
 
 def get_loader_video_id():
     return loader_files.get("video_file_id")
+
+def get_howtobuy_video_id():
+    return loader_files.get("howtobuy_video_file_id")
     
     
 
@@ -1019,25 +1022,25 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ABOUT
-    if data == "about:me":
-        await query.answer()
-        await safe_edit_or_send(
-            query,
-            f"ℹ️ <b>About Bot</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n\n"
-            f"🤖 <b>Shadow Cheats Bot</b>\n"
-            f"📦 Premium Files (BGMI, PUBG, etc.)\n"
-            f"🎬 Step-by-Step Tutorials\n"
-            f"🔑 Auto Key Delivery\n"
-            f"⚡ Fast Support\n\n"
-            f"📞 <b>Contact:</b>\n"
-            f"@{ADMIN_USERNAME or 'admin'}\n\n"
-            f"⚙️ <b>Build By SecureX Rebrand Automation</b>",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
-        )
-        return
+if data == "about:me":
+    await query.answer()
+    await safe_edit_or_send(
+        query,
+        f"ℹ️ <b>About Bot</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"🤖 <b>Shadow Cheats Bot</b>\n"
+        f"📦 Premium Files (BGMI, PUBG, etc.)\n"
+        f"🎬 Step-by-Step Tutorials\n"
+        f"🔑 Auto Key Delivery\n"
+        f"⚡ Fast Support\n\n"
+        f"📞 <b>Contact:</b>\n"
+        f"@{ADMIN_USERNAME or 'admin'}\n\n"
+        f"⚙️ <b>Build By SecureX Rebrand Automation</b>",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="more:menu")]]),
+    )
+    return
 
-        # BUY NOW
+    # BUY NOW
 if data == "buy:menu":
     await query.answer()
     await safe_edit_or_send(
@@ -1047,7 +1050,7 @@ if data == "buy:menu":
     )
     return
 
-# SERVICE
+    # SERVICE
 if data.startswith("service:"):
     await query.answer()
     service_type = data.split(":", 1)[1]
@@ -1066,61 +1069,70 @@ if data.startswith("service:"):
             reply_markup=game_menu(),
         )
     return
-       
 
-    # HOME button returns to 4-button main menu
-    if data == "home:main":
-        await query.answer()
-        await safe_edit_or_send(
-            query,
-            "👑 <b>Shadow Cheats 𝗣𝗥𝗘𝗠𝗜𝗨𝗠 𝗦𝗘𝗥𝗩𝗜𝗖𝗘𝗦</b>\n\n🛒 <b>𝗦𝗲𝗹𝗲𝗰𝘁 𝗕𝘂𝘆 𝗞𝗲𝘆𝘀 𝗕𝗲𝗹𝗼𝘄 👇</b>",
-            reply_markup=main_menu(),
-        )
-        return
+    # HOME
+if data == "home:main":
+    await query.answer()
+    await safe_edit_or_send(
+        query,
+        "👑 <b>Shadow Cheats 𝗣𝗥𝗘𝗠𝗜𝗨𝗠 𝗦𝗘𝗥𝗩𝗜𝗖𝗘𝗦</b>\n\n🛒 <b>𝗦𝗲𝗹𝗲𝗰𝘁 𝗕𝘂𝘆 𝗞𝗲𝘆𝘀 𝗕𝗲𝗹𝗼𝘄 👇</b>",
+        reply_markup=main_menu(),
+    )
+    return
 
     # MY ACCOUNT
-    if data == "account:show":
-        await query.answer()
-        ref = get_or_create_referral(user_id)
-        active = get_all_active_subscriptions(user_id)
-        uname = query.from_user.username or "N/A"
-        await safe_edit_or_send(
-            query,
-            f"👤 <b>MY ACCOUNT</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n\n"
-            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
-            f"👤 <b>Username:</b> @{escape(uname)}\n"
-            f"🎟 <b>Referral Code:</b> <code>{ref['code']}</code>\n"
-            f"💰 <b>Wallet Balance:</b> ₹{ref.get('wallet_balance', 0)}\n"
-            f"👥 <b>Referrals:</b> {len(ref.get('referred_users', []))} users\n"
-            f"💎 <b>Active VIPs:</b> {len(active)}",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🎁 Refer & Earn", callback_data="referral:me")],
-                [InlineKeyboardButton("🔙 Back", callback_data="home:main")],
-            ]),
-        )
-        return
+if data == "account:show":
+    await query.answer()
+    ref = get_or_create_referral(user_id)
+    active = get_all_active_subscriptions(user_id)
+    uname = query.from_user.username or "N/A"
+    await safe_edit_or_send(
+        query,
+        f"👤 <b>MY ACCOUNT</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n\n"
+        f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
+        f"👤 <b>Username:</b> @{escape(uname)}\n"
+        f"🎟 <b>Referral Code:</b> <code>{ref['code']}</code>\n"
+        f"💰 <b>Wallet Balance:</b> ₹{ref.get('wallet_balance', 0)}\n"
+        f"👥 <b>Referrals:</b> {len(ref.get('referred_users', []))} users\n"
+        f"💎 <b>Active VIPs:</b> {len(active)}",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🎁 Refer & Earn", callback_data="referral:me")],
+            [InlineKeyboardButton("🔙 Back", callback_data="home:main")],
+        ]),
+    )
+    return
 
     # HOW TO BUY
-    if data == "howtobuy:show":
-        await query.answer()
-        await safe_edit_or_send(
-            query,
-            "📖 <b>HOW TO BUY</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            "1️⃣ <b>🛍️ BUY NOW</b> dabao\n"
-            "2️⃣ Apna game select karo (BGMI / AIR / PUBG / KR)\n"
-            "3️⃣ <b>🔵 Paid Server (VIP)</b> choose karo\n"
-            "4️⃣ Plan select karo\n"
-            "5️⃣ QR scan karke payment karo\n"
-            "6️⃣ Payment screenshot bhejo\n"
-            "7️⃣ Admin approve karega → File + Video + Key mil jayegi ✅",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🛍️ BUY NOW", callback_data="buy:menu")],
-                [InlineKeyboardButton("🔙 Back", callback_data="home:main")],
-            ]),
-        )
-        return
+if data == "howtobuy:show":
+    await query.answer()
+    htb_vid = get_howtobuy_video_id()
+    if htb_vid and not htb_vid.startswith("PLACEHOLDER"):
+        try:
+            await context.bot.send_video(
+                chat_id=user_id,
+                video=htb_vid,
+                caption="📖 <b>HOW TO BUY — Video Guide</b>",
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            logger.error(f"howtobuy video failed: {e}")
+    await safe_edit_or_send(
+        query,
+        "📖 <b>HOW TO BUY</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "1️⃣ <b>🛍️ BUY NOW</b> dabao\n"
+        "2️⃣ Service select karo (Loader/Mod ya File/OBB/PAK)\n"
+        "3️⃣ Plan select karo\n"
+        "4️⃣ QR scan karke payment karo\n"
+        "5️⃣ Payment screenshot bhejo\n"
+        "6️⃣ Admin approve karega → Setup Video + APK/File + Key mil jayegi ✅",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🛍️ BUY NOW", callback_data="buy:menu")],
+            [InlineKeyboardButton("🔙 Back", callback_data="home:main")],
+        ]),
+    )
+    return
 
     # MY KEY button
     if data == "mykey:show":
@@ -1726,12 +1738,40 @@ async def cmd_loader_files(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if ADMIN_ID and user_id != ADMIN_ID: return
     apk_id = get_loader_apk_id()
     vid_id = get_loader_video_id()
+    htb_id = get_howtobuy_video_id()
     await update.message.reply_text(
-        f"📦 APK: {'✅ Set' if apk_id else '❌ Not set'}\n"
-        f"🎬 Video: {'✅ Set' if vid_id else '❌ Not set'}",
-        parse_mode="HTML"
+         f"📦 APK: {'✅ Set' if apk_id else '❌ Not set'}\n"
+         f"🎬 Loader Video: {'✅ Set' if vid_id else '❌ Not set'}\n"
+         f"📖 How-To-Buy Video: {'✅ Set' if htb_id else '❌ Not set'}",
+         parse_mode="HTML"
     )
-    
+ 
+async def cmd_set_howtobuy_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID: return
+    msg = update.message
+    target = msg.reply_to_message if msg.reply_to_message else msg
+    video_obj = target.video or target.document or target.animation
+    parts = msg.text.split(None, 1) if msg.text else []
+    if len(parts) >= 2 and parts[1].strip():
+        vid_id = parts[1].strip()
+    elif video_obj:
+        vid_id = video_obj.file_id
+    else:
+        await msg.reply_text(
+            "🎬 Video bhejo caption <code>/sethowtobuyvideo</code> ke saath\n"
+            "Ya reply me: <code>/sethowtobuyvideo &lt;file_id&gt;</code>",
+            parse_mode="HTML"
+        )
+        return
+    loader_files["howtobuy_video_file_id"] = vid_id
+    loader_files["updated_at"] = datetime.now().isoformat()
+    save_loader_files()
+    await msg.reply_text(
+        f"✅ <b>How-To-Buy Video Saved!</b>\n\n🎬 <code>{escape(vid_id)}</code>",
+        parse_mode="HTML"
+    )    
+
 
 # ---------------- ADMIN COMMANDS ----------------
 async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2593,6 +2633,7 @@ async def setup_commands(app):
         BotCommand("users", "👥 Stats"),
         BotCommand("save", "💾 File ID capture"),
         BotCommand("setloaderapk", "📦 Loader APK save karo"),
+        BotCommand("sethowtobuyvideo", "📖 How-to-buy video save karo"),
         BotCommand("setloadervideo", "🎬 Loader setup video save karo"),
         BotCommand("loaderfiles", "📋 Loader APK/video status"),
         BotCommand("savealertvoice", "🎤 Voice save"),
@@ -2637,6 +2678,7 @@ def main():
     app.add_handler(CommandHandler("setloaderapk", cmd_set_loader_apk))
     app.add_handler(CommandHandler("setloadervideo", cmd_set_loader_video))
     app.add_handler(CommandHandler("loaderfiles", cmd_loader_files))
+    app.add_handler(CommandHandler("sethowtobuyvideo", cmd_set_howtobuy_video))
     app.add_handler(CommandHandler("pending", cmd_pending))
     app.add_handler(CommandHandler("mykey", cmd_mykey))
     app.add_handler(CommandHandler("alert", cmd_alert))
@@ -2681,7 +2723,13 @@ def main():
         filters.CaptionRegex(r"(?i)^/setloadervideo"),
         cmd_set_loader_video,
     ))
-
+    
+    app.add_handler(MessageHandler(
+        (filters.VIDEO | filters.Document.ALL | filters.ANIMATION) &
+        filters.CaptionRegex(r"(?i)^/sethowtobuyvideo"),
+        cmd_set_howtobuy_video,
+    ))
+    
     app.add_handler(MessageHandler(
         (filters.VOICE | filters.AUDIO) &
         filters.CaptionRegex(r"(?i)^/savealertvoice"),
