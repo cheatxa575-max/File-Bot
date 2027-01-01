@@ -63,8 +63,8 @@ PUBLIC_VIDEOS = {
 VIP_VIDEOS = {
     "BGMI":        "BAACAgUAAyEFAAMBCFP3sQACAmdrJoLY0jLXlSqodMO5eb0HwRWLUQACRCYAAoVeMFUSriu6bny5zj0E",
     "BGMI_AIR":    "BAACAgUAAxkBAAIF9WsoDnmEY83ORVKVZd3vRFvIxaCdAAIeJQACqrJBVZrWarbnrfJSPQQ",
-    "PUBG_GLOBAL": "",
-    "BGMI_KR":     "",
+    "PUBG_GLOBAL": "BAACAgUAAxkBAAIF9WsoDnmEY83ORVKVZd3vRFvIxaCdAAIeJQACqrJBVZrWarbnrfJSPQQ",
+    "BGMI_KR":     "BAACAgUAAxkBAAIF9WsoDnmEY83ORVKVZd3vRFvIxaCdAAIeJQACqrJBVZrWarbnrfJSPQQ",
 }
 
 GAME_TITLES = {
@@ -116,21 +116,21 @@ def get_pak_caption(game, prefix=""):
 
 # ---------------- PAYMENT PLANS ----------------
 PAYMENT_PLANS = {
-    "p_12h": {"label": "12 Hours", "amount": 50,   "order": 2},
-    "p_1d":  {"label": "1 Day",    "amount": 99,   "order": 3},
-    "p_3d":  {"label": "3 Days",   "amount": 199,  "order": 4},
-    "p_7d":  {"label": "7 Days",   "amount": 299,  "order": 5},
-    "p_14d": {"label": "15 Days",  "amount": 449,  "order": 6},
-    "p_30d": {"label": "30 Days",  "amount": 599,  "order": 7},
-    "p_60d": {"label": "60 Days",  "amount": 699,  "order": 8},
+    "p_12h": {"label": "12 Hours", "amount": 0,   "order": 2},
+    "p_1d":  {"label": "1 Day",    "amount": 0,   "order": 3},
+    "p_3d":  {"label": "3 Days",   "amount": 0,  "order": 4},
+    "p_7d":  {"label": "7 Days",   "amount": 90,  "order": 5},
+    "p_14d": {"label": "14 Days",  "amount": 180,  "order": 6},
+    "p_30d": {"label": "30 Days",  "amount": 349,  "order": 7},
+    "p_60d": {"label": "60 Days",  "amount": 0,  "order": 8},
 }
 
 # Manual availability controls: True = customers can buy, False = show OFF.
 # Change these values whenever you want; this does not delete existing subscriptions.
 PLAN_ENABLED = {
-    "p_12h": True,
-    "p_1d": True,
-    "p_3d": True,
+    "p_12h": False,
+    "p_1d": False,
+    "p_3d": False,
     "p_7d": True,
     "p_14d": True,
     "p_30d": True,
@@ -444,6 +444,32 @@ def get_master_key():
     """Return the master key configured by the admin."""
     return master_key_data.get("key")
 
+
+# ---------------- LOADER FILES STORAGE ----------------
+LOADER_FILES_FILE = "loader_files.json"
+
+def load_loader_files():
+    try:
+        if os.path.exists(LOADER_FILES_FILE):
+            with open(LOADER_FILES_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except Exception as e:
+        logger.error(f"load loader files: {e}")
+    return {}
+
+def save_loader_files():
+    with open(LOADER_FILES_FILE, "w", encoding="utf-8") as f:
+        json.dump(loader_files, f, indent=2)
+
+loader_files = load_loader_files()
+
+def get_loader_apk_id():
+    return loader_files.get("apk_file_id")
+
+def get_loader_video_id():
+    return loader_files.get("video_file_id")
+    
+    
 
 # ---------------- SUBSCRIPTION STORAGE ----------------
 SUBSCRIPTIONS_FILE = "subscriptions.json"
@@ -1012,32 +1038,35 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
         # BUY NOW
-    if data == "buy:menu":
-        await query.answer()
-        await safe_edit_or_send(
-            query,
-            "🛒 <b>SELECT SERVICE &amp; BUY NOW</b>\n👇",
-            reply_markup=service_menu(),
-        )
-        return
+if data == "buy:menu":
+    await query.answer()
+    await safe_edit_or_send(
+        query,
+        "🛒 <b>SELECT SERVICE &amp; BUY NOW</b>\n👇",
+        reply_markup=service_menu(),
+    )
+    return
 
-    # SERVICE
-    if data.startswith("service:"):
-        await query.answer()
-        service_type = data.split(":", 1)[1]
-        title = (
-            "💎 🔥 <b>PAID LOADER / MOD</b>"
-            if service_type == "loader"
-            else "💎 <b>FREE-PAID FILE - OBB - PAKS</b>"
-        )
+# SERVICE
+if data.startswith("service:"):
+    await query.answer()
+    service_type = data.split(":", 1)[1]
+
+    if service_type == "loader":
+        user_context[user_id] = {"service": "loader", "game": "BGMI"}
         await safe_edit_or_send(
             query,
-            f"{title}\n\n👇 <b>Apna game select karein:</b>",
+            "💎 🔥 <b>PAID LOADER / MOD</b>\n\n📅 Apna plan select karein:",
+            reply_markup=plans_menu("BGMI"),
+        )
+    else:
+        await safe_edit_or_send(
+            query,
+            "💎 <b>FREE-PAID FILE - OBB - PAKS</b>\n\n👇 <b>Apna game select karein:</b>",
             reply_markup=game_menu(),
         )
-        return
-
-# HOME button returns to 4-button main menu
+    return
+       
 
     # HOME button returns to 4-button main menu
     if data == "home:main":
@@ -1234,7 +1263,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("coupon:"):
         await query.answer()
         game = data.split(":")[1]
-        user_context[user_id] = {"action": "coupon_apply", "game": game}
+        prev_service = user_context.get(user_id, {}).get("service")
+        user_context[user_id] = {"action": "coupon_apply", "game": game, "service": prev_service}
         await safe_edit_or_send(
             query,
             f"🎟 <b>Coupon Apply</b>\n\n"
@@ -1266,6 +1296,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.answer("❌ Yeh plan abhi OFF hai.", show_alert=True)
             return
         pending = user_context.get(user_id, {})
+        service = pending.get("service") if pending.get("game") == game else None
         coupon_code = pending.get("coupon") if pending.get("action") == "coupon_applied" and pending.get("game") == game else None
         coupon_data = coupons.get(coupon_code, {}) if coupon_code else {}
         coupon_discount = (
@@ -1283,7 +1314,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_context[user_id] = {
             "game": game, "plan_key": plan_key, "coupon_code": coupon_code,
             "coupon_discount": coupon_discount, "wallet_used": wallet_used,
-            "final_amount": final_price,
+            "final_amount": final_price, "service": service,
         }
         await query.answer()
         await safe_edit_or_send(
@@ -1297,10 +1328,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if final_price == 0:
             payment_id = generate_payment_id()
             payments[payment_id] = {
-                "user_id": user_id, "username": query.from_user.username or query.from_user.first_name or str(user_id),
+                "user_id": user_id,
+                "username": query.from_user.username or query.from_user.first_name or str(user_id),
                 "game": game, "plan_key": plan_key, "plan_label": plan["label"],
                 "amount": 0, "original_amount": price, "wallet_used": wallet_used,
-                "coupon_code": coupon_code, "status": "pending", "key": None,
+                "coupon_code": coupon_code, "service": service, "status": "pending", "key": None,
                 "key_sent": False, "created_at": datetime.now().isoformat(),
             }
             ref["wallet_balance"] = int(ref.get("wallet_balance", 0)) - wallet_used
@@ -1339,6 +1371,7 @@ async def handle_admin_action(query, context, user_id, data):
     buyer_id = payment["user_id"]
     game     = payment["game"]
     plan     = PAYMENT_PLANS[payment["plan_key"]]
+    service  = payment.get("service")
 
     if action == "approve":
         payment["status"] = "approved"
@@ -1367,36 +1400,70 @@ async def handle_admin_action(query, context, user_id, data):
 
         delivered = []
 
-        vid = VIP_VIDEOS.get(game)
-        if vid and not vid.startswith("PLACEHOLDER"):
-            try:
-                await context.bot.send_video(chat_id=buyer_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
-                delivered.append("video")
-            except Exception as e:
-                logger.error(f"video delivery: {e}")
+        if service == "loader":
+            # Paid Loader / Mod -> Setup Video + APK
+            vid = get_loader_video_id() or VIP_VIDEOS.get(game)
+            if vid and not vid.startswith("PLACEHOLDER"):
+                try:
+                    await context.bot.send_video(
+                        chat_id=buyer_id, video=vid,
+                        caption=f"🎬 <b>PAID LOADER / MOD — Setup Video</b>\n📅 Plan: <b>{plan['label']}</b>\n⏳ Valid for: <b>{time_left}</b>",
+                        parse_mode="HTML",
+                    )
+                    delivered.append("setup_video")
+                except Exception as e:
+                    logger.error(f"loader video delivery: {e}")
 
-        file_id = PAID_FILES.get(game)
-        if file_id and not file_id.startswith("PLACEHOLDER"):
-            try:
-                vip_prefix = f"<b>💎 VIP CORE — {plan['label']}</b>\n🆔 <code>{payment_id}</code>\n⏳ Valid for: <b>{time_left}</b>\n━━━━━━━━━━━━━━━━━━\n\n"
-                await context.bot.send_document(chat_id=buyer_id, document=file_id, caption=get_pak_caption(game, prefix=vip_prefix), parse_mode="HTML")
-                delivered.append("file")
-            except Exception as e:
-                logger.error(f"file delivery: {e}")
+            apk_id = get_loader_apk_id() or PAID_FILES.get(game)
+            if apk_id and not apk_id.startswith("PLACEHOLDER"):
+                try:
+                    apk_prefix = (
+                        f"<b>💎 PAID LOADER / MOD — APK</b>\n"
+                        f"🆔 <code>{payment_id}</code>\n"
+                        f"📅 Plan: <b>{plan['label']}</b>\n"
+                        f"⏳ Valid for: <b>{time_left}</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n\n"
+                    )
+                    await context.bot.send_document(
+                        chat_id=buyer_id, document=apk_id,
+                        caption=apk_prefix + "<b>APK File</b>",
+                        parse_mode="HTML",
+                    )
+                    delivered.append("apk")
+                except Exception as e:
+                    logger.error(f"loader apk delivery: {e}")
+        else:
+            # Normal VIP File -> Video + PAK File
+            vid = VIP_VIDEOS.get(game)
+            if vid and not vid.startswith("PLACEHOLDER"):
+                try:
+                    await context.bot.send_video(chat_id=buyer_id, video=vid, caption=f"🎬 <b>{game}</b> — Steps Video", parse_mode="HTML")
+                    delivered.append("video")
+                except Exception as e:
+                    logger.error(f"video delivery: {e}")
+
+            file_id = PAID_FILES.get(game)
+            if file_id and not file_id.startswith("PLACEHOLDER"):
+                try:
+                    vip_prefix = f"<b>💎 VIP CORE — {plan['label']}</b>\n🆔 <code>{payment_id}</code>\n⏳ Valid for: <b>{time_left}</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+                    await context.bot.send_document(chat_id=buyer_id, document=file_id, caption=get_pak_caption(game, prefix=vip_prefix), parse_mode="HTML")
+                    delivered.append("file")
+                except Exception as e:
+                    logger.error(f"file delivery: {e}")
 
         try:
+            approved_title = "PAID LOADER / MOD" if service == "loader" else game
             await context.bot.send_message(
                 chat_id=buyer_id,
                 text=(
                     f"🎉 <b>Payment Approved!</b>\n"
                     f"━━━━━━━━━━━━━━━━━━\n\n"
                     f"🆔 <code>{payment_id}</code>\n"
-                    f"🎮 {game}\n"
+                    f"💎 {approved_title}\n"
                     f"📅 {plan['label']}\n"
                     f"💰 ₹{plan['amount']}\n"
                     f"⏳ Valid for: <b>{time_left}</b>\n\n"
                     f"🔐 <b>Your Key:</b>\n<code>{auto_key}</code>\n\n"
-                    f"✨ Sirf <b>{game}</b> ka VIP access active hai. Dusre games ke liye alag VIP chahiye.\n"
                     f"📌 Key save kar lo!",
                 ),
                 parse_mode="HTML",
@@ -1453,6 +1520,7 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     game     = ctx["game"]
     plan_key = ctx["plan_key"]
+    service  = ctx.get("service")
     plan     = PAYMENT_PLANS.get(plan_key)
     if not plan:
         return
@@ -1494,6 +1562,7 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "status": "pending",
         "key": None,
         "key_sent": False,
+        "service": service,
         "created_at": datetime.now().isoformat(),
     }
     save_payments()
@@ -1558,7 +1627,8 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # Apply discount
         discount = coupon["discount"]
-        user_context[user_id] = {"action": "coupon_applied", "game": game, "coupon": code}
+        prev_service = user_context[user_id].get("service")
+        user_context[user_id] = {"action": "coupon_applied", "game": game, "coupon": code, "service": prev_service}
         await update.message.reply_text(
             f"✅ <b>Coupon Applied!</b>\n\n"
             f"🎟 Code: <code>{code}</code>\n"
@@ -1611,6 +1681,57 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 logger.error(f"ticket notify: {e}")
         return
 
+
+# ---------------- LOADER FILE COMMANDS ----------------
+async def cmd_set_loader_apk(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID: return
+    msg = update.message
+    target = msg.reply_to_message if msg.reply_to_message else msg
+    file_obj = target.document or target.video or target.animation or (target.photo[-1] if target.photo else None)
+    parts = msg.text.split(None, 1) if msg.text else []
+    if len(parts) >= 2 and parts[1].strip():
+        apk_id = parts[1].strip()
+    elif file_obj:
+        apk_id = file_obj.file_id
+    else:
+        await msg.reply_text("📦 APK/document bhejo caption <code>/setloaderapk</code> ke saath", parse_mode="HTML")
+        return
+    loader_files["apk_file_id"] = apk_id
+    loader_files["updated_at"] = datetime.now().isoformat()
+    save_loader_files()
+    await msg.reply_text(f"✅ <b>Loader APK Saved!</b>\n\n📦 <code>{escape(apk_id)}</code>", parse_mode="HTML")
+
+async def cmd_set_loader_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID: return
+    msg = update.message
+    target = msg.reply_to_message if msg.reply_to_message else msg
+    video_obj = target.video or target.document or target.animation
+    parts = msg.text.split(None, 1) if msg.text else []
+    if len(parts) >= 2 and parts[1].strip():
+        vid_id = parts[1].strip()
+    elif video_obj:
+        vid_id = video_obj.file_id
+    else:
+        await msg.reply_text("🎬 Video bhejo caption <code>/setloadervideo</code> ke saath", parse_mode="HTML")
+        return
+    loader_files["video_file_id"] = vid_id
+    loader_files["updated_at"] = datetime.now().isoformat()
+    save_loader_files()
+    await msg.reply_text(f"✅ <b>Loader Setup Video Saved!</b>\n\n🎬 <code>{escape(vid_id)}</code>", parse_mode="HTML")
+
+async def cmd_loader_files(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    if ADMIN_ID and user_id != ADMIN_ID: return
+    apk_id = get_loader_apk_id()
+    vid_id = get_loader_video_id()
+    await update.message.reply_text(
+        f"📦 APK: {'✅ Set' if apk_id else '❌ Not set'}\n"
+        f"🎬 Video: {'✅ Set' if vid_id else '❌ Not set'}",
+        parse_mode="HTML"
+    )
+    
 
 # ---------------- ADMIN COMMANDS ----------------
 async def cmd_key(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2471,6 +2592,9 @@ async def setup_commands(app):
         BotCommand("alert", "📢 Broadcast message"),
         BotCommand("users", "👥 Stats"),
         BotCommand("save", "💾 File ID capture"),
+        BotCommand("setloaderapk", "📦 Loader APK save karo"),
+        BotCommand("setloadervideo", "🎬 Loader setup video save karo"),
+        BotCommand("loaderfiles", "📋 Loader APK/video status"),
         BotCommand("savealertvoice", "🎤 Voice save"),
         BotCommand("removealertvoice", "🔇 Voice remove"),
         BotCommand("voicechance", "🎲 Voice chance 0-100"),
@@ -2510,6 +2634,9 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("key", cmd_key))
+    app.add_handler(CommandHandler("setloaderapk", cmd_set_loader_apk))
+    app.add_handler(CommandHandler("setloadervideo", cmd_set_loader_video))
+    app.add_handler(CommandHandler("loaderfiles", cmd_loader_files))
     app.add_handler(CommandHandler("pending", cmd_pending))
     app.add_handler(CommandHandler("mykey", cmd_mykey))
     app.add_handler(CommandHandler("alert", cmd_alert))
@@ -2535,11 +2662,24 @@ def main():
     app.add_handler(CommandHandler("referral", cmd_referral))
     app.add_handler(CommandHandler("about", cmd_about))
     app.add_handler(CallbackQueryHandler(button_handler))
+    
 
     app.add_handler(MessageHandler(
         (filters.Document.ALL | filters.VIDEO | filters.PHOTO) &
         filters.CaptionRegex(r"(?i)^/save"),
         capture_file_id,
+    ))
+
+    app.add_handler(MessageHandler(
+        (filters.Document.ALL | filters.VIDEO | filters.PHOTO | filters.ANIMATION) &
+        filters.CaptionRegex(r"(?i)^/setloaderapk"),
+        cmd_set_loader_apk,
+    ))
+
+    app.add_handler(MessageHandler(
+        (filters.VIDEO | filters.Document.ALL | filters.ANIMATION) &
+        filters.CaptionRegex(r"(?i)^/setloadervideo"),
+        cmd_set_loader_video,
     ))
 
     app.add_handler(MessageHandler(
@@ -2557,7 +2697,6 @@ def main():
 
     app.add_error_handler(error_handler)
 
-    # Reminder job — every 30 minutes
     if app.job_queue:
         app.job_queue.run_repeating(reminder_job, interval=1800, first=60)
 
