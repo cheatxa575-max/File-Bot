@@ -1040,7 +1040,7 @@ if data == "about:me":
     )
     return
 
-    # BUY NOW
+# BUY NOW
 if data == "buy:menu":
     await query.answer()
     await safe_edit_or_send(
@@ -1050,7 +1050,7 @@ if data == "buy:menu":
     )
     return
 
-    # SERVICE
+# SERVICE
 if data.startswith("service:"):
     await query.answer()
     service_type = data.split(":", 1)[1]
@@ -1070,7 +1070,7 @@ if data.startswith("service:"):
         )
     return
 
-    # HOME
+# HOME
 if data == "home:main":
     await query.answer()
     await safe_edit_or_send(
@@ -1080,7 +1080,7 @@ if data == "home:main":
     )
     return
 
-    # MY ACCOUNT
+# MY ACCOUNT
 if data == "account:show":
     await query.answer()
     ref = get_or_create_referral(user_id)
@@ -1103,7 +1103,7 @@ if data == "account:show":
     )
     return
 
-    # HOW TO BUY
+# HOW TO BUY
 if data == "howtobuy:show":
     await query.answer()
     htb_vid = get_howtobuy_video_id()
